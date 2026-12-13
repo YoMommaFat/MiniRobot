@@ -13,6 +13,7 @@ void pause(int ms) { // a delay vs vTaskDelay feloldasa
 
 void mainPowerOn() { // Turn on self power hold for Arduino
     digitalWrite(PAR_HLD, HIGH);
+    pinMode(PAR_HLD, OUTPUT);
 }
 
 void mainPowerOff() { // Turn off Arduino
@@ -21,6 +22,7 @@ void mainPowerOff() { // Turn off Arduino
 
 void auxPowerOn() { // Turn on auxiliary power
     digitalWrite(P_RPI, HIGH);
+    pinMode(P_RPI, OUTPUT);
 }
 
 void auxPowerOff() { // Turn off auxiliary power

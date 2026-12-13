@@ -132,7 +132,7 @@ A szerviz- és asszisztensrobotok piaca jelenleg két szélsőség között pola
 * **Felső kategória ($60,000+):** Drága, komplex humanoid platformok.
 
 ### A Fejlesztett Hardverplatform Specifikációi:
-* **Fizikai paraméterek:** Gazdaságilag optimális (~$300-os árszint), ~30 cm magas kompakt felépítés.
+* **Fizikai paraméterek:** Gazdaságilag optimális (~$300-os árszint), ~20 cm magas kompakt felépítés.
 * **Architektúra:** Raspberry Pi 5 (ROS 2 Jazzy + RAI) és ATmega2560 (FreeRTOS) hibrid alapok.
 * **Szenzorozottság:** Kamera, mikrofon, hangszóró, 800×480 LCD érintőkijelző az avatar és a diagnosztika számára, ultrahangos/optikai távolságmérők, infra szakadékfigyelők és ütközésszenzorok.
 * **Mozgás és Kifejezés:** Differenciálhajtású kerekek. A robotnak **nincs fizikai manipulátora (keze/megfogója)** – a szociális interakciókat, az expresszivitást és a helyváltoztatást a differenciálhajtás mikromozgásai, az LCD avatar kognitív mimikája és a beszéd közvetítik.

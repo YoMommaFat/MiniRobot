@@ -43,7 +43,7 @@ void setup() {
 
   // pointer a funkcióra, neve, stack, params/NULL , priority, phandle/NULL
   // prioritás = [1,31] kisebb szám a kisebb prioritás, lehet/kell több egyenlő. 0 = IDLE foglalt!
-  // xTaskCreate(TaskBlink1, "task1", 128, NULL, 8, NULL);    // csak debugra használatos
+  xTaskCreate(TaskBlink1, "task1", 128, NULL, 8, NULL);       // LED1 villogtatása
   xTaskCreate(TaskReceive,"task2", 512, NULL, 8, NULL);       // fogadja a json csomagokat
   xTaskCreate(TaskMotor,  "task3", 256, NULL, 6, NULL);       // motor init, az enkódereket jelentgeti
   xTaskCreate(TaskCliff,  "task4", 256, NULL, 4, NULL);       // a clif szenzorokat jelentgeti
@@ -220,10 +220,6 @@ void TaskPwr(void *pvParameters) { // TASK: az áram és feszültséget jelentge
   int aML_VP, aMR_VP, aU_BAT, aRS_OP, aI_ARD, aI_RPI;
   static char buf[100];
   Serial.println("Current/voltage task: running.");
-  pinMode(CF_PW, OUTPUT); // Front power FET power init
-  pinMode(CR_PW, OUTPUT); // Rear power FET power init
-  digitalWrite(CF_PW, LOW); // Front power FET power on
-  digitalWrite(CR_PW, LOW); // Rear power FET power on
 
   while(1) {
     aML_VP = analogRead(ML_VP);
@@ -240,20 +236,11 @@ void TaskPwr(void *pvParameters) { // TASK: az áram és feszültséget jelentge
 
 void TaskBlink1(void *pvParameters) { // TASK: debug célokra, a normál működéskor nincs bekapcsolva
   (void) pvParameters;
-  long color0 = 0xA03060;
-  long color1 = 0x1030B0;
-  long step = 0x101814;
   Serial.println("Blink task: running.");
 
   while(1) {
     led1.on();
     pause(PAUSE_BLINK);
-    //strip.setPixelColor(0, color0);
-    //strip.setPixelColor(1, color1);
-    //strip.show();
-    color0 += step;
-    color1 -= step;
-    Serial.println("Blink.");
     led1.off();
     pause(PAUSE_BLINK);
   }

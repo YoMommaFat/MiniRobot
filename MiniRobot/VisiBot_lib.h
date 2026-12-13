@@ -20,11 +20,11 @@
 
 // Encoders
 // Left encoder
-#define EL_A 7
-#define EL_B 6
+#define EL_A 6 // PE6 a sémán
+#define EL_B 7 // PE7 a sémán
 // Right encoder
-#define ER_A 4
-#define ER_B 5
+#define ER_A 5 // PE5 a sémán
+#define ER_B 4 // PE4 a sémán
 #define ENC_INDEX_MAX 8 // az ISR miatt kell
 
 #define PAR_BTN 50 // Power button
@@ -121,7 +121,7 @@ class RotEnc_L { // az ISR static void miatt két "pin bedrótozott" osztályt h
     volatile static long cntr;  
     
     static void ISRread() {
-      digitalRead(Bpin) ? cntr++ : cntr--;
+      digitalRead(Bpin) ? cntr-- : cntr++;
     }
 
   public:
@@ -148,7 +148,7 @@ class RotEnc_R { // az ISR static void miatt két "pin bedrótozott" osztályt h
     volatile static long cntr;
 
     static void ISRread() {
-      digitalRead(Bpin) ? cntr++ : cntr--;
+      digitalRead(Bpin) ? cntr-- : cntr++;
     }
     
   public:
