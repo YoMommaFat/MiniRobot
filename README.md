@@ -10,6 +10,7 @@ Kompakt, differenciálhajtású oktató-, telekonferencia- és kutatórobot plat
 
 * **[`MiniRobot/`](MiniRobot/)** – **Arduino Mega (ATmega2560-16AU) Firmware:**
   FreeRTOS alapú valós idejű motorvezérlés, enkóder olvasás, hardveres szakadék- és ütközésvédelem (*Motor Assist*), ADC tápellátás-felügyelet és kétirányú JSON soros kommunikáció.
+  Részletes leírás (elektronika, firmware, Arduino IDE beállítások, ESP-01 WiFi programozó): [`MiniRobot/README.md`](MiniRobot/README.md)
 * **[`MiniRobotAI/`](MiniRobotAI/)** – **Raspberry Pi 5 / ROS 2 & RAI Ágens Rendszer:**
   * [`agent.py`](MiniRobotAI/agent.py) – RAI + LangChain ReAct központi LLM ágens kognitív állapotvezérléssel
   * [`robot_prompt.json`](MiniRobotAI/robot_prompt.json) – A robot személyiségét és kognitív állapotkódjait meghatározó rendszer-prompt

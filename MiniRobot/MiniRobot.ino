@@ -37,9 +37,16 @@ void setup() {
   strip.begin();    // INITIALIZE NeoPixel strip object (REQUIRED)
   strip.setBrightness(255); // Set BRIGHTNESS (max = 255)
   strip.clear();    // Turn off all pixels
-  strip.setPixelColor(LED_LEFT, 255, 255, 255);
-  strip.setPixelColor(LED_RIGHT, 255, 255, 255);
-  strip.show();     // Show strip
+  for(int i = 0; i <= 255; i++) {   // kb. 1 s alatt fel max. fényerőre
+    strip.setPixelColor(LED_LEFT, i, i, i);
+    strip.setPixelColor(LED_RIGHT, i, i, i);
+    strip.show(); delay(4);
+  }
+  for(int i = 255; i >= 64; i--) {  // kb. 0,5 s alatt le negyed fényerőre
+    strip.setPixelColor(LED_LEFT, i, i, i);
+    strip.setPixelColor(LED_RIGHT, i, i, i);
+    strip.show(); delay(4);
+  }
 
   // pointer a funkcióra, neve, stack, params/NULL , priority, phandle/NULL
   // prioritás = [1,31] kisebb szám a kisebb prioritás, lehet/kell több egyenlő. 0 = IDLE foglalt!
