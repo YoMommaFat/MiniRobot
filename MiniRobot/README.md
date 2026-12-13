@@ -18,7 +18,7 @@ Ez a mappa a MiniRobot alsó szintű vezérlőjének firmware-jét tartalmazza:
 
 | Port | Kódban | Sebesség | Kapcsolat | Szerep |
 | :--- | :--- | :--- | :--- | :--- |
-| UART0 | `Serial` | 115200 | P22 csatlakozó → ESP-01 (esp-link) | Programozás WiFi-n, debug konzol |
+| UART0 | `Serial` | 115200 | P22 csatlakozó → USB–soros átalakító / ESP-01 (esp-link) | Programozás, debug konzol |
 | USART2 | `USART` / `Serial2` | 115200 | Raspberry Pi GPIO UART (`/dev/ttyAMA0`) | JSON parancsok és telemetria |
 
 ---
@@ -178,6 +178,8 @@ Késleltetés a taskokban: `pause(ms)` (`vTaskDelay`, legalább 1 tick).
 
 ### 3.5 Telemetria (mikrovezérlő → Raspberry Pi, `Serial2`)
 
+A telemetria lekérdezés nélkül, a bekapcsolástól folyamatosan megy. Minden task a saját ütemében küldi a saját üzenetét; az ütemet a `MiniRobot.ino` elején lévő `PAUSE_…` konstansok adják (ms).
+
 | Üzenet | Érték | Ütem |
 | :--- | :--- | :---: |
 | `{"cmd":"enc","val":[L,R]}` | Enkóder számlálók | 100 ms |
@@ -186,7 +188,26 @@ Késleltetés a taskokban: `pause(ms)` (`vTaskDelay`, legalább 1 tick).
 | `{"cmd":"dist","val":[DF_L,DF_M,DF_R,DB_M]}` | ADC (0–1023) | 500 ms |
 | `{"cmd":"pwr","val":[U_BAT,RS_OP,I_ARD,I_RPI,ML_VP,MR_VP]}` | ADC (0–1023) | 100 ms |
 
-### 3.6 Motor Assist
+### 3.6 Fizikai értékek számítása (ADC → mértékegység)
+
+Analóg referencia: belső 2,56 V, 10 bites ADC (0–1023): `1 lépés = 2,56 V / 1023 ≈ 2,502 mV`.
+
+| Mérés | `pwr` index | Kialakítás | Képlet |
+| :--- | :---: | :--- | :--- |
+| `U_BAT` – akkumulátor (2S LiPo) | 0 | 10 kΩ / 2 kΩ osztó (1/6) | `V = ADC × 2,56 / 1023 × 6` (max. 15,36 V) |
+| `I_ARD` – Arduino áram | 2 | 0,1 Ω sönt → 1 kΩ / 1 kΩ osztó → erősítő (×10) | `A = ADC × 2,56 / 1023` (max. 2,56 A) |
+| `I_RPI` – Raspberry Pi áram | 3 | mint az `I_ARD` | `A = ADC × 2,56 / 1023` |
+| `ML_VP`, `MR_VP` – motoráramok | 4, 5 | 0,2 Ω sönt → DRV8801 belső erősítés (×5) | `A = ADC × 2,56 / 1023` (max. 2,56 A) |
+
+Mindkét áramméréskor 1 A áram 1 V-ot ad az ADC bemenetén. A 2S LiPo tartománya: 6,6 V (0%) – 8,4 V (100%).
+
+### 3.7 Debug kiírások (`Serial`, UART0)
+
+* Induláskor minden task kiírja, hogy elindult (pl. `Motor task: running.`), a `TaskMotor` a tick hosszát is (`Time constant: 16.`).
+* A `TaskReceive` minden fogadott parancsot visszaír (`cmd = mot, val = 50, 50`), hibás JSON esetén a hibát.
+* Kikapcsoláskor: `Powering down now.`
+
+### 3.8 Motor Assist
 
 A `TaskCliff` minden ciklusban megállítja azt a motort, amelyik a szakadék felé haladna:
 * előre (`> 0`): ha az első cliff szenzor értéke `CLIFF_THR` (32) alatt van,
@@ -194,7 +215,7 @@ A `TaskCliff` minden ciklusban megállítja azt a motort, amelyik a szakadék fe
 
 Alapértelmezetten bekapcsolva (`setMotorAssist(true)`).
 
-### 3.7 Kikapcsolás
+### 3.9 Kikapcsolás
 
 Ha a `PAR_BTN` folyamatosan HIGH, vagy `pdn` parancs érkezett, a `TaskLED` 200 ms-onként egy-egy gyűrű-LED-et pirosra kapcsol. A 12. után kiírja, hogy `Powering down now.`, kb. 1 s alatt elhalványítja a LED-eket, és a `mainPowerOff()` hívással kikapcsolja a tápot. Ha a gombot közben elengedik, a folyamat megszakad.
 

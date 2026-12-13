@@ -31,8 +31,9 @@ A részletes műszaki leírások és útmutatók a [`MiniRobotAI/documentation/`
 1. **[`01_installation_guide.md`](MiniRobotAI/documentation/01_installation_guide.md) – Teljes Telepítési Útmutató**
    * **I. Rész:** Általános szoftverkörnyezet (Ubuntu 24.04, ROS 2, RAI keretrendszer, `.env` API kulcsok, Piper TTS) – bármely PC-n és Raspberry Pi-n használható.
    * **II. Rész:** MiniRobot-specifikus Raspberry Pi 5 hardverbeállítások (Waveshare WM8960 Audio HAT Kernel 6.8 javítás, 800×480 SPI érintőképernyő, GPIO UART, RDP/Samba).
-2. **[`02_hardware_and_ros_architecture.md`](MiniRobotAI/documentation/02_hardware_and_ros_architecture.md) – Hardver, Mikrokontroller API és ROS 2 Híd Specifikáció**
-   * FreeRTOS taskok, soros JSON protokoll, ADC áram- és feszültségmérő konverziós képletek, MegaCore AVR pinout, valamint az `arduino_bridge.py` és a Web UI architektúrája.
+2. **[`02_hardware_and_ros_architecture.md`](MiniRobotAI/documentation/02_hardware_and_ros_architecture.md) – ROS 2 Híd és Web UI Specifikáció**
+   * Az `arduino_bridge.py` (ROS 2 topikok ↔ soros JSON), a kinematikai paraméterek és a Web UI kétcsatornás WebSocket architektúrája.
+   * A mikrovezérlő (elektronika, firmware, JSON API, Arduino IDE, WiFi programozó) leírása: [`MiniRobot/README.md`](MiniRobot/README.md)
 3. **[`03_ai_hri_and_research_background.md`](MiniRobotAI/documentation/03_ai_hri_and_research_background.md) – Elméleti Háttér, HRI Kognitív Állapotok és Kutatási Koncepció**
    * ROS 2 Embodied AI keretrendszerek összehasonlítása (RAI, ROSA, ROS-LLM, ROSGPT, TCC-IRoNL), Ekman alapérzelmek vs. HRI kognitív állapotok, valamint a VLSB (*Vision-Language-Social Behavior*) kutatási keretrendszer.
 4. **[`04_daily_run_guide.md`](MiniRobotAI/documentation/04_daily_run_guide.md) – Napi Indítási és Használati Útmutató**
