@@ -6,17 +6,9 @@ Ez a dokumentum a Raspberry Pi-n futó ROS 2 híd (`arduino_bridge.py`) és a We
 
 ---
 
-# I. RÉSZ: Mikrovezérlő (Arduino / FreeRTOS)
-
-A mikrovezérlő (ATmega2560, FreeRTOS) a Raspberry Pi-vel a **Serial2 (`USART2`)** porton, **115200 baud** sebességgel, soronként (`\n`) lezárt JSON csomagokkal kommunikál. A Pi oldalon ez a `/dev/ttyAMA0` (GPIO 14/15).
-
-A mikrovezérlő teljes leírása – lábkiosztás, tápellátás, FreeRTOS taskok, **JSON parancsok és telemetria**, ADC → fizikai érték képletek, Motor Assist, Arduino IDE beállítások és az ESP-01 WiFi programozó – itt található: **[`MiniRobot/README.md`](../../MiniRobot/README.md)**
+A Raspberry Pi-n futó [`arduino_bridge.py`](../minirobot_bringup/minirobot_bringup/arduino_bridge.py) csomópont egy kétirányú tolmács, amely a ROS 2 standard topikjait köti össze a mikrovezérlő soros JSON csomagjaival (`/dev/ttyAMA0`, GPIO 14/15, 115200 baud, soronként `\n`-nel lezárva).
 
 ---
-
-# II. RÉSZ: ROS 2 – Mikrovezérlő Híd (`minirobot_bringup`) és Web UI Kapcsolat
-
-A Raspberry Pi-n futó [`arduino_bridge.py`](../minirobot_bringup/minirobot_bringup/arduino_bridge.py) csomópont egy kétirányú tolmács, amely a ROS 2 standard topikjait köti össze a mikrovezérlő soros JSON csomagjaival (`/dev/ttyAMA0`, 115200 baud).
 
 ## 1. Kimenő Adatok (ROS 2 → Soros JSON)
 
