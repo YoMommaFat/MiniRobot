@@ -1,6 +1,6 @@
 # MiniRobot – Teljes Telepítési Útmutató (Szoftverkörnyezet és Raspberry Pi Hardver)
 
-Ez a dokumentum lépésről lépésre bemutatja a MiniRobot szoftveres ökoszisztémájának (ROS 2 Jazzy, RobotecAI RAI keretrendszer, LLM/ASR/TTS modulok) telepítését, valamint a fizikai roboton található egyedi Raspberry Pi 5 hardverelemek (Waveshare WM8960 hangkártya, 800×480 SPI érintőképernyő, GPIO UART, RDP/Samba) beállítását.
+Ez a dokumentum lépésről lépésre bemutatja a MiniRobot szoftveres ökoszisztémájának (ROS 2 Jazzy, RobotecAI RAI keretrendszer, LLM/ASR/TTS modulok) telepítését, valamint a fizikai roboton található egyedi Raspberry Pi 5 hardverelemek (Waveshare WM8960 hangkártya, 800×480 HDMI kijelző SPI-os érintővel, GPIO UART, RDP/Samba) beállítását.
 
 > **FONTOS – Különbség a normál PC/Laptop és a fizikai MiniRobot (Raspberry Pi) telepítése között:**
 > A dokumentum **két fő részre** oszlik:
@@ -170,7 +170,7 @@ echo -e "\nsource /opt/ros/jazzy/setup.bash\nsource ~/rai_venv/bin/activate" >> 
 # II. RÉSZ: MiniRobot Hardver-specifikus Beállítások (Kizárólag Raspberry Pi 5-höz!)
 
 > **MEGJEGYZÉS – Más PC-n / laptopon ez a rész kihagyható!**
-> Az alábbi fejezetek kifejezetten a fizikai MiniRobotba épített **Raspberry Pi 5** fedélzeti számítógéphez, annak egyedi **Waveshare WM8960 Audio HAT** hangkártyájához, a **800×480-as SPI érintőképernyőjéhez** és a **GPIO UART** soros portjához tartoznak. Egy hagyományos PC-n vagy laptopon az operációs rendszer saját hangkártya- és kijelzőkezelése alapból működik.
+> Az alábbi fejezetek kifejezetten a fizikai MiniRobotba épített **Raspberry Pi 5** fedélzeti számítógéphez, annak egyedi **Waveshare WM8960 Audio HAT** hangkártyájához, a **800×480-as HDMI kijelzőjéhez (SPI-os érintővel)** és a **GPIO UART** soros portjához tartoznak. Egy hagyományos PC-n vagy laptopon az operációs rendszer saját hangkártya- és kijelzőkezelése alapból működik.
 
 ---
 
@@ -235,31 +235,57 @@ Hogy a fejlesztői Windows PC és a Pi között ne kelljen kézzel fájlokat má
 
 ---
 
-## 8. Robot Kijelző és Érintőképernyő (800×480 HDMI + XPT2046 SPI)
+## 8. Kijelzők és Érintőképernyő (800×480 HDMI + XPT2046 SPI, külső Full HD monitor)
 
-### 8.1 Boot Konfiguráció
-Szerkeszd a `/boot/firmware/config.txt` fájlt (`sudo nano /boot/firmware/config.txt`):
+A Pi 5 két HDMI portján két kijelző lehet:
+* **Robot kijelző:** 800×480, HDMI-n; az érintés XPT2046 vezérlővel, SPI-n.
+* **Külső monitor:** 1920×1080, fejlesztéshez. Az RDP mindig ennek a képét mutatja, akkor is, ha nincs bedugva.
+
+A felbontást a kijelzők maguk jelentik a Pi-nek, a `config.txt`-ben nem kell megadni. Az Ubuntu a KMS grafikus drivert használja (`dtoverlay=vc4-kms-v3d`), ezért a régi `hdmi_force_hotplug`, `hdmi_group`, `hdmi_mode` és `hdmi_cvt` sorok hatástalanok, ne írd be őket.
+
+### 8.1 Érintővezérlő bekapcsolása
+Szerkeszd a `/boot/firmware/config.txt` fájlt (`sudo nano /boot/firmware/config.txt`), és add hozzá:
 ```ini
-# Felbontás (800x480)
-hdmi_force_hotplug=1
-hdmi_group=2
-hdmi_mode=87
-hdmi_cvt=800 480 60 6 0 0 0
-
-# Driverek
+# Érintőképernyő (XPT2046 az SPI buszon)
 dtparam=spi=on
-dtparam=i2c_arm=on
-dtparam=i2s=on
 dtoverlay=ads7846,cs=1,penirq=25,penirq_pull=2,speed=50000,keep_vref_on=0
-dtoverlay=wm8960-soundcard
-dtparam=audio=off
 ```
+A hangkártya sorai (`i2c_arm`, `i2s`, `wm8960-soundcard`, `audio=off`) a 9. fejezetben vannak. Az újraindítás ráér a 10. fejezet után.
 
-### 8.2 Érintés kalibrálása
-Fájl: `sudo nano /etc/udev/rules.d/99-touchscreen.rules`
+### 8.2 Érintés kalibrálása (csak ha szükséges)
+Ha az érintés helye nem egyezik a képpel, kalibrációs mátrix adható meg. Fájl: `sudo nano /etc/udev/rules.d/99-touchscreen.rules`
 ```bash
 ENV{ID_INPUT_TOUCHSCREEN}=="1", ENV{LIBINPUT_CALIBRATION_MATRIX}="1 0 0 0 1 0"
 ```
+Az `1 0 0 0 1 0` az alapértelmezett (nem módosít semmit), ez csak kiinduló minta. Módosítás után újraindítás szükséges.
+
+### 8.3 Portok azonosítása
+Mindkét kijelzőt bedugva:
+```bash
+for f in /sys/class/drm/card*-HDMI-A-*; do echo $f $(cat $f/status) $(head -1 $f/modes); done
+```
+A MiniRoboton:
+```
+/sys/class/drm/card1-HDMI-A-1 connected 800x480
+/sys/class/drm/card1-HDMI-A-2 connected 1920x1080
+```
+Ha nálad fordítva van, a 8.4 pontban a `HDMI-A-2` helyére `HDMI-A-1` kerül.
+
+### 8.4 Full HD kép monitor nélkül is (RDP-hez)
+Az RDP a fő képernyőt (primary) mutatja. Ha a Full HD monitort kihúzod, a fő képernyő a 800×480-as kijelző lesz. Ennek elkerülésére a Full HD portot a kernel indítási paraméterében fixen bekapcsoltra és 1920×1080-ra állítjuk:
+```bash
+sudo cp /boot/firmware/cmdline.txt /boot/firmware/cmdline.txt.bak
+sudo sed -i '1 s/$/ video=HDMI-A-2:1920x1080@60D/' /boot/firmware/cmdline.txt
+cat /boot/firmware/cmdline.txt
+```
+A `cmdline.txt` egyetlen sor, a beállítás a sor végére kerül. Visszaállítás: `sudo cp /boot/firmware/cmdline.txt.bak /boot/firmware/cmdline.txt`
+
+### 8.5 Fő képernyő beállítása
+1. **Settings > Displays > Primary Display:** a Full HD monitor.
+2. **Apply**, majd **Keep Changes**.
+3. Ha az RDP ablak nem vált át, bontsd a kapcsolatot és csatlakozz újra.
+
+Ellenőrzés: újraindítás után húzd ki a Full HD monitort, és csatlakozz RDP-vel. A Full HD képet kell látnod.
 
 ---
 
