@@ -181,10 +181,22 @@ echo -e "\nsource /opt/ros/jazzy/setup.bash\nsource ~/rai_venv/bin/activate" >> 
 2. Válaszd ki az `Other general-purpose OS` -> `Ubuntu` -> `Ubuntu 24.04 LTS (64-bit)` opciót.
 3. A **Beállításoknál** (fogaskerék): Gépnév: `robot`, Felhasználó: `robot`.
 
-### 7.2 Auto-login és Kulcstartó (Keyring) feloldása RDP-hez
-Ahhoz, hogy a robot bekapcsolás után monitor és billentyűzet nélkül is azonnal elérhető legyen Távoli Asztallal (RDP), két dolgot kell beállítani:
+### 7.2 Távoli Asztal (RDP), Auto-login és Kulcstartó
+Cél: a robot bekapcsolás után monitor és billentyűzet nélkül, Távoli Asztallal (RDP) azonnal elérhető legyen, működő vágólappal.
 
-#### A. Auto-login bekapcsolása
+#### A. Távoli asztal bekapcsolása a Pi-n
+1. A Pi grafikus felületén nyisd meg: **Settings > System > Remote Desktop > Desktop Sharing**.
+2. Kapcsold be a **Desktop Sharing** és a **Remote Control** kapcsolót.
+3. Ugyanitt add meg az RDP-hez használt felhasználónevet és jelszót.
+4. A Pi IP-címe ezen az oldalon látszik, vagy terminálban: `hostname -I`.
+
+#### B. Csatlakozás Windowsról
+1. Indítsd el a **Remote Desktop Connection** (`mstsc`) programot, és a **Computer** mezőbe írd a Pi IP-címét.
+2. **Show Options > Local Resources** fülön pipáld be a **Clipboard** mezőt. Enélkül a vágólap nem megy át, és a Pi-n szürke marad a Paste.
+3. **Connect**, majd az A. pontban megadott felhasználónév és jelszó.
+
+#### C. Auto-login bekapcsolása
+Hogy újraindítás után bejelentkezés nélkül is elinduljon a grafikus felület (és vele az RDP):
 1. Nyisd meg: `sudo nano /etc/gdm3/custom.conf`
 2. A `[daemon]` szekcióban:
    ```ini
@@ -192,7 +204,7 @@ Ahhoz, hogy a robot bekapcsolás után monitor és billentyűzet nélkül is azo
    AutomaticLogin = robot
    ```
 
-#### B. Kulcstartó (Keyring) felszabadítása (LÉNYEGES!)
+#### D. Kulcstartó (Keyring) felszabadítása
 Az Auto-login miatt a kulcstartó lezárva marad, ami minden újraindítás után megváltoztatja/blokkolja az RDP jelszót.
 1. Nyisd meg a Pi grafikus felületén: **Passwords and Keys** (Seahorse).
 2. Jobb klikk a **Login** kulcstartóra -> **Change Password**.
