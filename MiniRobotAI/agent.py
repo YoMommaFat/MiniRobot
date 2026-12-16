@@ -1,15 +1,13 @@
-import os
-import json
+"""MiniRobot agy: kérdés a /from_human topikon -> Gemini (RAI ReAct ágens) -> válasz a /to_human topikra."""
 
-# Remove ROS 2 UNIX timestamps from terminal output globally
+import json
+import os
+import threading
+
+# ROS 2 naplósorok időbélyeg nélkül
 os.environ["RCUTILS_CONSOLE_OUTPUT_FORMAT"] = "[{name}] [{severity}]: {message}"
 
-# CRITICAL FIX: Monkeypatch LangChain BaseMessage to make .text() callable again.
-# EZT NE TÖRÖLD KI! Enélkül a generálás végén a hri_connector elszáll TypeError-ral,
-# így sosem küldi el a seq_end=True jelet a szájnak, ami emiatt extra 2 másodpercet vár a semmire!
-from langchain_core.messages import BaseMessage
-BaseMessage.text = lambda self: self.content
-
+import rclpy
 from langchain_core.runnables import RunnableConfig
 from rai.agents import BaseAgent, wait_for_shutdown
 from rai.agents.langchain import (
@@ -17,108 +15,121 @@ from rai.agents.langchain import (
     ReActAgentState,
     create_react_runnable,
 )
-
-# CRITICAL FIX 2: Gemini néha listaként küldi a tokent (multimodal output), amit a régi 
-# hri_connector Pydantic validátora nem bír feldolgozni (csak stringet vár).
-original_on_llm_new_token = HRICallbackHandler.on_llm_new_token
-def safe_on_llm_new_token(self, token, **kwargs):
-    if isinstance(token, list):
-        token = "".join([item.get('text', '') for item in token if isinstance(item, dict)])
-    elif not isinstance(token, str):
-        token = str(token)
-    return original_on_llm_new_token(self, token, **kwargs)
-HRICallbackHandler.on_llm_new_token = safe_on_llm_new_token
-from rai.communication.ros2 import (
-    ROS2Context,
-    ROS2HRIConnector,
-    ROS2HRIMessage,
-)
+from rai.communication.ros2 import ROS2Context, ROS2HRIConnector, ROS2HRIMessage
 from rai.messages.multimodal import SystemMultimodalMessage
+from rai_interfaces.msg import HRIMessage
 from rclpy.logging import get_logger
+from std_msgs.msg import String
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+ERROR_REPLY = "[SORRY] Most nem tudok válaszolni, nem érem el a felhőt."
+
+
+def load_system_prompt() -> str:
+    with open(os.path.join(BASE_DIR, "robot_prompt.json"), "r", encoding="utf-8") as f:
+        raw = json.load(f).get("system_prompt", "")
+    return "\n".join(raw) if isinstance(raw, list) else str(raw)
+
+
+class TextOnlyHRICallbackHandler(HRICallbackHandler):
+    """A Gemini a tokent néha tartalomblokkok listájaként küldi; a /to_human csak szöveget fogad."""
+
+    def on_llm_new_token(self, token, **kwargs):
+        if isinstance(token, list):
+            token = "".join(b.get("text", "") for b in token if isinstance(b, dict))
+        elif not isinstance(token, str):
+            token = str(token)
+        return super().on_llm_new_token(token, **kwargs)
 
 
 class MiniRobotAgent(BaseAgent):
     def __init__(self):
         super().__init__()
-        
-        # ROS 2 communication bridge for text messages
+        self.log = get_logger("agent")
+
         self.hri_connector = ROS2HRIConnector()
-
-        # Load base system prompt from robot_prompt.json
-        prompt_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "robot_prompt.json")
-        with open(prompt_path, "r", encoding="utf-8") as f:
-            prompt_data = json.load(f)
-        raw_prompt = prompt_data.get("system_prompt", "")
-        prompt_text = "\n".join(raw_prompt) if isinstance(raw_prompt, list) else str(raw_prompt)
-
-        system_prompt = SystemMultimodalMessage(content=prompt_text)
-
-        # Initialize AI logic
         self.agent = create_react_runnable(
             tools=[],
-            system_prompt=system_prompt,
+            system_prompt=SystemMultimodalMessage(content=load_system_prompt()),
         )
-        
         self.state = ReActAgentState(messages=[])
-
-        # Output topic: where the robot sends its answers
-        self.callback_handler = HRICallbackHandler(
-            connectors={"/to_human": self.hri_connector},
+        self.callback_handler = TextOnlyHRICallbackHandler(
+            connectors={"/to_human": self.hri_connector}
         )
 
-        # Input topic: where the robot receives questions (recognized speech)
-        self.hri_connector.register_callback("/from_human", self.input_callback)
-        
-        # Hardcoded publisher for THINKING state and TTS end signal
-        import rclpy
-        from std_msgs.msg import String
-        from rai_interfaces.msg import HRIMessage
-        self.emotion_node = rclpy.create_node('agent_emotion_pub')
-        self.emotion_pub = self.emotion_node.create_publisher(String, '/cmd_face', 10)
-        self.tts_pub = self.emotion_node.create_publisher(HRIMessage, '/to_human', 10)
-        
-        get_logger('agent').info("Agent node started successfully. Waiting for questions on /from_human!")
+        # Saját jelek: arc (THINKING) és a válasz vége (seq_end) a TTS-nek
+        self.node = rclpy.create_node("agent_signals")
+        self.face_pub = self.node.create_publisher(String, "/cmd_face", 10)
+        self.tts_pub = self.node.create_publisher(HRIMessage, "/to_human", 10)
 
-    def input_callback(self, message: ROS2HRIMessage):
-        text = message.text.strip() if message.text else ""
-        if not text:
-            # Csak üres zajt hallott a fül (a Whisper nem talált benne beszédet)
-            return
-            
-        get_logger('agent').info(f"USER: {text}")
-        
-        # Manually set face to THINKING while waiting for LLM
-        from std_msgs.msg import String
-        msg = String()
-        msg.data = "THINKING"
-        self.emotion_pub.publish(msg)
-        
+        # A RAI a bejövő üzeneteket több szálon adja át. Mi csak a legfrissebb kérdést tesszük el,
+        # és egyetlen saját szál válaszol sorban; a válaszadás közben érkezett régebbi kérdések elvesznek.
+        self._pending = None
+        self._lock = threading.Lock()
+        self._wakeup = threading.Event()
+        threading.Thread(target=self._worker_loop, daemon=True).start()
+
+        self.hri_connector.register_callback("/from_human", self.on_question)
+        self.log.info("Agent node started successfully. Waiting for questions on /from_human!")
+
+    def on_question(self, message: ROS2HRIMessage):
+        if not (message.text or "").strip():
+            return  # a Whisper nem talált beszédet
+        with self._lock:
+            if self._pending is not None:
+                self.log.info(f"Skipped (newer question arrived): {self._pending.text.strip()}")
+            self._pending = message
+        self._wakeup.set()
+
+    def _worker_loop(self):
+        while True:
+            self._wakeup.wait()
+            with self._lock:
+                message, self._pending = self._pending, None
+                self._wakeup.clear()
+            if message is not None:
+                self._answer(message)
+
+    def _answer(self, message: ROS2HRIMessage):
+        self.log.info(f"USER: {message.text.strip()}")
+        self._publish_face("THINKING")
         self.state["messages"].append(message.to_langchain())
-        # CRITICAL FIX: Menteni kell a visszatérő state-et, különben a robot elfelejti a saját válaszait!
         try:
             self.state = self.agent.invoke(
                 self.state, config=RunnableConfig(callbacks=[self.callback_handler])
             )
+        except Exception as e:
+            self.log.error(f"LLM error: {e}")
+            self.state["messages"].pop()  # a megválaszolatlan kérdés ne maradjon az emlékben
+            self._publish_tts(ERROR_REPLY)
         finally:
-            # BIZTOSÍTÉK: Ha a régi callback handler elnyeli a stream végét, mi manuálisan 
-            # ráküldjük a Szájra (tts_node), hogy vége a mondatnak, így azonnal becsukja a száját!
-            from rai_interfaces.msg import HRIMessage
-            end_msg = HRIMessage()
-            end_msg.text = ""
-            end_msg.seq_end = True
-            self.tts_pub.publish(end_msg)
+            # Streamelésnél a RAI nem jelzi a válasz végét, ezt mi küldjük a TTS-nek
+            self._publish_tts("", seq_end=True)
+
+    def _publish_face(self, emotion: str):
+        msg = String()
+        msg.data = emotion
+        self.face_pub.publish(msg)
+
+    def _publish_tts(self, text: str, seq_end: bool = False):
+        msg = HRIMessage()
+        msg.text = text
+        msg.seq_end = seq_end
+        self.tts_pub.publish(msg)
 
     def run(self):
         pass
 
     def stop(self):
         self.hri_connector.shutdown()
+        self.node.destroy_node()
 
 
 @ROS2Context()
 def main():
     agent = MiniRobotAgent()
     wait_for_shutdown([agent])
+
 
 if __name__ == "__main__":
     main()

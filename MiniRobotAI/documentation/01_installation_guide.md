@@ -100,8 +100,9 @@ A mikrofonkezelés, a Whisper ASR és a VAD (hangérzékelés) a `rai_s2s` modul
 source ~/rai_venv/bin/activate
 pip install -e "$HOME/rai/src/rai_s2s[all]"
 pip install websockets pyserial faster-whisper
+pip install -U brotli
 ```
-Az `[all]` kell: a `rai_s2s` betöltéskor az összes beszédmodellt importálja (ElevenLabs, Whisper, OpenWakeWord), ezek csomagjai pedig opcionálisak.
+Az `[all]` kell: a `rai_s2s` betöltéskor az összes beszédmodellt importálja (ElevenLabs, Whisper, OpenWakeWord), ezek csomagjai pedig opcionálisak. A `brotli` frissítése azért kell, mert a `venv` különben a rendszer régebbi `brotli` csomagját használja, és a Groq tömörített válaszát nem tudja kicsomagolni.
 
 Ellenőrzés (a `rai_s2s` és a ROS üzenettípusok a `venv`-ből):
 ```bash
