@@ -96,7 +96,7 @@ A szkript 3 fület hoz létre (`0`: AI, `1`: WebUI, `2`: ROS_Bridge). Váltani k
 ### A Kijelző (Arc) Megjelenítése Teljes Képernyőn
 Mivel az arc már webalapú, a Chromium böngészővel kell megnyitni kiosk (teljes képernyős, keret nélküli) módban. Futtasd egy új terminálban vagy parancsikonból:
 ```bash
-chromium-browser --app=file:///home/robot/minirobot/web_ui/index.html --kiosk
+chromium-browser --user-data-dir=$HOME/snap/chromium/common/minirobot-face --kiosk --app=file:///home/robot/minirobot/web_ui/index.html
 ```
 *(Kilépés a teljes képernyős Chromiumból: `Alt + F4`).*
 

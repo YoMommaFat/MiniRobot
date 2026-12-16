@@ -18,9 +18,9 @@ embeddings_model = "google"  # Szövegbeágyazáshoz (vektorizáláshoz/RAG) has
 [google]
 # Google Gemini modellek (ha a [vendor] részben "google" van kiválasztva)
 # A hozzá tartozó GOOGLE_API_KEY a .env fájlból töltődik be.
-simple_model = "gemini-3-flash-preview"
-complex_model = "gemini-3-flash-preview"
-embeddings_model = "text-embedding-004"
+simple_model = "gemini-3.5-flash-lite"
+complex_model = "gemini-3.8-flash"
+embeddings_model = "gemini-embedding-2"
 
 [openai]
 # OpenAI kompatibilis modellek (ha a [vendor] részben "openai" van kiválasztva)

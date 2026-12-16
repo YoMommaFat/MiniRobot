@@ -30,7 +30,7 @@ A részletes műszaki leírások és útmutatók a [`MiniRobotAI/documentation/`
 
 1. **[`01_installation_guide.md`](MiniRobotAI/documentation/01_installation_guide.md) – Teljes Telepítési Útmutató**
    * **I. Rész:** Általános szoftverkörnyezet (Ubuntu 24.04, ROS 2, RAI keretrendszer, `.env` API kulcsok, Piper TTS) – bármely PC-n és Raspberry Pi-n használható.
-   * **II. Rész:** MiniRobot-specifikus Raspberry Pi 5 hardverbeállítások (Waveshare WM8960 Audio HAT Kernel 6.8 javítás, 800×480 HDMI kijelző SPI-os érintővel, GPIO UART, RDP/Samba).
+   * **II. Rész:** MiniRobot-specifikus Raspberry Pi 5 hardverbeállítások (Waveshare WM8960 Audio HAT overlay javítás, 800×480 HDMI kijelző SPI-os érintővel, GPIO UART, RDP/Samba).
 2. **[`02_hardware_and_ros_architecture.md`](MiniRobotAI/documentation/02_hardware_and_ros_architecture.md) – ROS 2 Híd és Web UI Specifikáció**
    * Az `arduino_bridge.py` (ROS 2 topikok ↔ soros JSON), a kinematikai paraméterek és a Web UI kétcsatornás WebSocket architektúrája.
    * A mikrovezérlő (elektronika, firmware, JSON API, Arduino IDE, WiFi programozó) leírása: [`MiniRobot/README.md`](MiniRobot/README.md)

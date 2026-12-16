@@ -29,8 +29,8 @@
     "_piper_model_info": "A használt magyar Piper ONNX hangmodell fájljának neve (mellette kell lennie a .onnx.json fájlnak is).",
     "piper_model": "hu_HU-berta-medium.onnx",
 
-    "_audio_device_info": "Kimeneti ALSA/PulseAudio lejátszó eszköz neve az aplay parancshoz ('pulse' ajánlott az eszközfoglalási hibák elkerüléséhez).",
-    "audio_device": "pulse",
+    "_audio_device_info": "Kimeneti ALSA lejátszó eszköz neve az aplay parancshoz ('default' = a rendszer alapértelmezett kimenete a PipeWire-en keresztül).",
+    "audio_device": "default",
 
     "_sample_rate_info": "A Piper hangmodell kimeneti mintavételi frekvenciája Hz-ben (a medium magyar modelleknél 22050 Hz).",
     "sample_rate": 22050

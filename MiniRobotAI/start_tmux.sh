@@ -45,9 +45,9 @@ tmux send-keys -t $SESSION:0.3 "python3 face_node.py" C-m
 
 # 5. Ablak (Új fül) - Webes Kijelző (Chromium)
 tmux new-window -t $SESSION:1 -n "WebUI"
-# Várunk 2 másodpercet, hogy a face_node biztosan elinduljon a 8765-ös porton
-#tmux send-keys -t $SESSION:1 "sleep 2 && chromium-browser --app=file:///home/robot/minirobot/web_ui/index.html --kiosk" C-m
-tmux send-keys -t $SESSION:1 "sleep 2 && chromium-browser --app=file:///home/robot/minirobot/web_ui/index.html" C-m
+# Várunk 2 másodpercet, hogy a face_node biztosan elinduljon a 8765-ös porton.
+# Az arc teljes képernyőn (kiosk) jelenik meg; külön profil, hogy egy már futó Chromium ne nyelje el a kapcsolókat.
+tmux send-keys -t $SESSION:1 "sleep 2 && chromium-browser --user-data-dir=$HOME/snap/chromium/common/minirobot-face --kiosk --app=file:///home/robot/minirobot/web_ui/index.html" C-m
 
 # 6. Ablak (Új fül) - ROS Híd és Arduino Kapcsolat
 tmux new-window -t $SESSION:2 -n "ROS_Bridge"
