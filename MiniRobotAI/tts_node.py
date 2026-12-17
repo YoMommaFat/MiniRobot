@@ -91,6 +91,8 @@ class TTSNode(Node):
                 if aplay is not None:
                     self.finish(aplay)
                     aplay = None
+                else:
+                    self.set_speaking(False)  # üres válasz: az arc ne ragadjon gondolkodáson
                 continue
 
             if aplay is None:

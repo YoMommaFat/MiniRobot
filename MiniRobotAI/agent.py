@@ -57,9 +57,10 @@ class MiniRobotAgent(BaseAgent):
             connectors={"/to_human": self.hri_connector}
         )
 
-        # Saját jelek: arc (THINKING) és a válasz vége (seq_end) a TTS-nek
+        # Saját jelek: arc (THINKING), hibaállapot és a válasz vége (seq_end) a TTS-nek
         self.node = rclpy.create_node("agent_signals")
         self.face_pub = self.node.create_publisher(String, "/cmd_face", 10)
+        self.state_pub = self.node.create_publisher(String, "/robot_state", 10)
         self.tts_pub = self.node.create_publisher(HRIMessage, "/to_human", 10)
 
         # A RAI a bejövő üzeneteket több szálon adja át. Mi csak a legfrissebb kérdést tesszük el,
@@ -92,7 +93,7 @@ class MiniRobotAgent(BaseAgent):
 
     def _answer(self, message: ROS2HRIMessage):
         self.log.info(f"USER: {message.text.strip()}")
-        self._publish_face("THINKING")
+        self._publish_string(self.face_pub, "THINKING")
         self.state["messages"].append(message.to_langchain())
         try:
             self.state = self.agent.invoke(
@@ -101,15 +102,17 @@ class MiniRobotAgent(BaseAgent):
         except Exception as e:
             self.log.error(f"LLM error: {e}")
             self.state["messages"].pop()  # a megválaszolatlan kérdés ne maradjon az emlékben
+            self._publish_string(self.state_pub, "ERROR")
             self._publish_tts(ERROR_REPLY)
         finally:
             # Streamelésnél a RAI nem jelzi a válasz végét, ezt mi küldjük a TTS-nek
             self._publish_tts("", seq_end=True)
 
-    def _publish_face(self, emotion: str):
+    @staticmethod
+    def _publish_string(publisher, text: str):
         msg = String()
-        msg.data = emotion
-        self.face_pub.publish(msg)
+        msg.data = text
+        publisher.publish(msg)
 
     def _publish_tts(self, text: str, seq_end: bool = False):
         msg = HRIMessage()

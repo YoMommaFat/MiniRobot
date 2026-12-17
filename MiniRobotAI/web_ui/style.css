@@ -37,6 +37,53 @@ body {
     justify-content: center;
 }
 
+/* --- ÁLLAPOTFELIRAT (a kijelző teteje és az arc teteje között középen; a top értékét az app.js állítja) --- */
+.status {
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: 0;
+    transform: translateY(-50%);
+    text-align: center;
+    white-space: nowrap;
+    font-size: 36px;
+    letter-spacing: 2px;
+    color: var(--face-color);
+    text-shadow: 0 0 10px var(--face-color), 0 0 25px var(--face-color);
+    transition: opacity 0.5s ease, color 0.4s ease, text-shadow 0.4s ease;
+}
+.status.faded { opacity: 0; }
+
+/* --- A FELHASZNÁLÓ SZÖVEGE (alul, terminálszerűen, legfeljebb 2 sor) --- */
+.transcript {
+    position: fixed;
+    left: 20px;
+    right: 20px;
+    bottom: 20px;
+    max-height: 2.8em;              /* 2 sor */
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;      /* a legújabb sor marad lent, a régiek kifutnak felül */
+    font-family: 'DejaVu Sans Mono', 'Consolas', monospace;
+    font-size: 16px;
+    line-height: 1.4em;
+    color: #33ff33;
+    text-shadow: 0 0 6px rgba(51, 255, 51, 0.6);
+}
+.transcript .line::before { content: "> "; opacity: 0.7; }
+.transcript .cursor {
+    display: inline-block;
+    width: 0.6em;
+    height: 1.1em;
+    background: #33ff33;
+    vertical-align: text-bottom;
+    animation: blink 1s steps(1) infinite;
+}
+@keyframes blink { 50% { opacity: 0; } }
+body.debug-active .transcript,
+body.emotions-active .transcript { display: none; }
+
 /* --- EYES --- */
 .eye {
     position: absolute;
@@ -118,6 +165,27 @@ body {
     border-radius: 0 0 50px 50px;
     box-shadow: 0 0 15px -5px var(--face-color);
     filter: drop-shadow(0 0 10px var(--face-color));
+}
+
+/* Enyhe mosoly (alaparc): lapos ív */
+.mouth.slight {
+    height: 14px;
+    top: 162px;
+    background-color: transparent;
+    border: 8px solid var(--face-color);
+    border-top: none;
+    border-radius: 0 0 50% 50% / 0 0 100% 100%;
+    box-shadow: 0 0 15px -5px var(--face-color);
+    filter: drop-shadow(0 0 10px var(--face-color));
+}
+
+/* Beszéd közben az enyhe mosoly helyett a szokásos tömör száj mozog */
+.mouth.slight.speaking {
+    border: none;
+    background-color: var(--face-color);
+    top: 170px;
+    filter: none;
+    box-shadow: 0 0 15px var(--face-color), 0 0 30px var(--face-color);
 }
 
 .mouth.sad {
@@ -325,10 +393,13 @@ progress.low { accent-color: #f00; }
 #joystick-zone { width: 120px; height: 120px; position: relative; background: rgba(0,255,0,0.05); border-radius: 50%; border: 1px dashed #0f0; margin-bottom: 15px; }
 .odom-data { margin-top: 5px; font-size: 14px; }
 
-.ai-status { width: 100%; font-size: 14px; line-height: 1.8; margin-bottom: 15px; font-weight: bold; }
-.ai-dot { display: inline-block; width: 14px; height: 14px; border-radius: 50%; background: #222; margin-right: 8px; border: 1px solid #555; }
-.ai-dot.active { background: #0f0; box-shadow: 0 0 15px #0f0; }
-.ai-dot.thinking { background: #ff0; box-shadow: 0 0 15px #ff0; }
+/* RGB LED vezérlés */
+.led-control { width: 100%; margin-bottom: 12px; font-size: 13px; color: #aaa; }
+.led-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.led-row input[type="color"] { width: 44px; height: 28px; border: 1px solid #555; background: none; padding: 0; cursor: pointer; }
+.led-presets { display: flex; gap: 4px; justify-content: space-between; }
+.led-presets button { width: 24px; height: 24px; padding: 0; border: 1px solid #555; border-radius: 50%; }
+.led-presets button.off { width: auto; padding: 0 6px; border-radius: 12px; background: #222; font-size: 11px; }
 
 .panic-btn { background: #800; color: #fff; font-weight: bold; border: 2px solid #f00; padding: 10px 20px; border-radius: 5px; font-size: 14px; cursor: pointer; transition: 0.2s; }
 .panic-btn:hover { background: #f00; box-shadow: 0 0 20px #f00; }

@@ -8,7 +8,7 @@ const browR = document.getElementById('brow-r');
 let isSpeaking = false;
 
 const emotions = {
-    "READY": { color: "cyan", eyes: "normal", mouth: "normal", brow: "hidden" },
+    "READY": { color: "cyan", eyes: "normal", mouth: "slight", brow: "hidden" },
     "WINK": { color: "cyan", eyes: ["closed", "normal"], mouth: "normal", brow: "hidden" },
     "CONFUSED": { color: "cyan", eyes: ["squint", "normal"], mouth: "normal", brow: "visible confused" },
     "ALERT": { color: "red", eyes: "normal", mouth: "normal", brow: "visible alert" },
@@ -50,6 +50,80 @@ function setSpeaking(speaking) {
     }
 }
 
+// --- ÁLLAPOTFELIRAT ---
+// Váltáskor 0,5 mp elhalványul, 0,5 mp előtűnik. Ha közben új állapot jön, mindig a legfrissebb jelenik meg.
+const STATUS_TEXT = {
+    BOOTING: "Ébredezek",
+    LISTENING: "Figyelek",
+    HEARING: "Hallgatlak",
+    TRANSCRIBING: "Leírom",
+    THINKING: "Gondolkodom",
+    SPEAKING: "Beszélek",
+    ERROR: "Gondom van"
+};
+const FADE_MS = 500;
+const statusEl = document.getElementById('status');
+let targetText = statusEl.textContent;
+let fading = false;
+
+// Állapothoz kötött arc: ébredéskor szívszem, figyeléskor alaparc (így a válasz érzelme nem ragad be)
+const STATE_EMOTION = { BOOTING: "AFFECTION", LISTENING: "READY" };
+
+function setStatus(state) {
+    if (!STATUS_TEXT[state]) return;
+    if (STATE_EMOTION[state]) setEmotion(STATE_EMOTION[state]);
+    targetText = STATUS_TEXT[state];
+    if (!fading && statusEl.textContent !== targetText) fadeToTarget();
+}
+
+// A felirat a kijelző teteje és az arc teteje között középen áll
+const visorEl = document.getElementById('visor');
+
+function positionStatus() {
+    statusEl.style.top = (visorEl.getBoundingClientRect().top / 2) + 'px';
+}
+
+// Panelváltáskor az arc elcsúszik: az átmenet alatt (kb. 0,6 mp) képkockánként igazítjuk
+function followVisor(durationMs = 700) {
+    const end = performance.now() + durationMs;
+    (function step() {
+        positionStatus();
+        if (performance.now() < end) requestAnimationFrame(step);
+    })();
+}
+
+window.addEventListener('resize', positionStatus);
+positionStatus();
+setEmotion('AFFECTION');  // betöltéskor "Ébredezek" látszik
+
+function fadeToTarget() {
+    fading = true;
+    statusEl.classList.add('faded');
+    setTimeout(() => {
+        statusEl.textContent = targetText;
+        statusEl.classList.remove('faded');
+        setTimeout(() => {
+            fading = false;
+            if (statusEl.textContent !== targetText) fadeToTarget();
+        }, FADE_MS);
+    }, FADE_MS);
+}
+
+// --- A FELHASZNÁLÓ SZÖVEGE ---
+// Minden kérdés új sor, a villogó kurzor az utolsó sor végén áll. A CSS csak az utolsó 2 sort mutatja.
+const transcriptEl = document.getElementById('transcript');
+const cursorEl = transcriptEl.querySelector('.cursor');
+const MAX_LINES = 20;
+
+function addUserText(text) {
+    const line = document.createElement('div');
+    line.className = 'line';
+    line.textContent = text + ' ';
+    line.appendChild(cursorEl);
+    transcriptEl.appendChild(line);
+    while (transcriptEl.children.length > MAX_LINES) transcriptEl.removeChild(transcriptEl.firstChild);
+}
+
 window.setEmotion = setEmotion;
 window.setSpeaking = setSpeaking;
 // --- WEBSOCKET LOGIC (Bridge to ROS 2 Python Node) ---
@@ -59,8 +133,6 @@ function connectWebSocket() {
 
     ws.onopen = () => {
         console.log("Successfully connected to ROS 2 Face Node!");
-        // A teszt gombokat mostantól a 🎭 ikon vezérli, nem rejtjük el automatikusan!
-        setEmotion('READY');
     };
 
     ws.onmessage = (event) => {
@@ -72,6 +144,10 @@ function connectWebSocket() {
                 setEmotion(data.value);
             } else if (data.type === 'speaking') {
                 setSpeaking(data.value === true || data.value === 'true');
+            } else if (data.type === 'state') {
+                setStatus(data.value);
+            } else if (data.type === 'user_text') {
+                addUserText(data.value);
             }
         } catch (e) {
             console.error("Error parsing WebSocket message:", e);
@@ -80,6 +156,7 @@ function connectWebSocket() {
 
     ws.onclose = () => {
         console.log("Connection lost. Reconnecting in 2 seconds...");
+        setStatus('BOOTING');
         // Reconnect automatically if connection is lost
         setTimeout(connectWebSocket, 2000);
     };
@@ -110,12 +187,8 @@ function toggleEmotions() {
         toggleDebug();
     }
     
-    const controls = document.getElementById('controls');
-    if (emotionsActive) {
-        controls.style.display = 'flex';
-    } else {
-        controls.style.display = 'none';
-    }
+    document.getElementById('controls').style.display = emotionsActive ? 'flex' : 'none';
+    document.body.classList.toggle('emotions-active', emotionsActive);
 }
 
 // Műszerfal ki/be kapcsolása (a ⚙️ gomb hívja meg)
@@ -127,35 +200,10 @@ function toggleDebug() {
         toggleEmotions();
     }
     
-    if (debugActive) {
-        document.body.classList.add('debug-active');
-        initRosBridge();
-    } else {
-        document.body.classList.remove('debug-active');
-    }
+    document.body.classList.toggle('debug-active', debugActive);
+    if (debugActive) initRosBridge();
+    followVisor();
 }
-
-// Az arc beszéd animációjának szinkronizálása a LED-el
-const originalSetSpeaking = setSpeaking;
-window.setSpeaking = function(speaking) {
-    originalSetSpeaking(speaking);
-    const ttsDot = document.getElementById('ai-tts');
-    if(ttsDot) { 
-        if(speaking) ttsDot.classList.add('active'); 
-        else ttsDot.classList.remove('active'); 
-    }
-};
-
-// Meglévő Emotion hívás kiegészítése a Gondolkodás LED-hez
-const originalSetEmotion = setEmotion;
-window.setEmotion = function(name) {
-    originalSetEmotion(name);
-    const llmDot = document.getElementById('ai-llm');
-    if(llmDot) {
-        if(name === 'THINKING') llmDot.classList.add('thinking');
-        else llmDot.classList.remove('thinking');
-    }
-};
 
 function initRosBridge() {
     if (rosbridge) {
@@ -328,6 +376,40 @@ function setupJoystick() {
             }));
         });
     }, 550);
+}
+
+// --- RGB LED-ek (a színválasztó húzás közben legfeljebb 10-szer küld másodpercenként) ---
+const LED_INTERVAL_MS = 100;
+const ledTopics = {};
+const ledState = { left: { last: 0, timer: null }, right: { last: 0, timer: null } };
+
+function sendLed(side, hex) {
+    if (!rosbridge || !rosbridge.isConnected) return;
+    if (!ledTopics[side]) {
+        ledTopics[side] = new ROSLIB.Topic({ ros: rosbridge, name: '/led_' + side, messageType: 'std_msgs/ColorRGBA' });
+    }
+    const n = parseInt(hex.slice(1), 16);
+    ledTopics[side].publish(new ROSLIB.Message({
+        r: ((n >> 16) & 255) / 255, g: ((n >> 8) & 255) / 255, b: (n & 255) / 255, a: 1.0
+    }));
+}
+
+function ledPicked(side, hex) {
+    const st = ledState[side];
+    clearTimeout(st.timer);
+    const wait = st.last + LED_INTERVAL_MS - Date.now();
+    if (wait <= 0) {
+        st.last = Date.now();
+        sendLed(side, hex);
+    } else {
+        st.timer = setTimeout(() => { st.last = Date.now(); sendLed(side, hex); }, wait);  // az utolsó szín mindig kimegy
+    }
+}
+
+function ledPreset(hex) {
+    document.querySelectorAll('.led-row input[type="color"]').forEach(el => { el.value = hex; });
+    sendLed('left', hex);
+    sendLed('right', hex);
 }
 
 function sendPanic() {

@@ -3,7 +3,7 @@ from rclpy.node import Node
 from geometry_msgs.msg import Twist, TransformStamped
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import BatteryState
-from std_msgs.msg import String
+from std_msgs.msg import ColorRGBA, String
 import serial
 import json
 import threading
@@ -40,6 +40,9 @@ class ArduinoBridge(Node):
         self.odom_pub = self.create_publisher(Odometry, '/odom', 10)
         self.battery_pub = self.create_publisher(BatteryState, '/battery_state', 10)
         self.sensor_pub = self.create_publisher(String, '/arduino_sensors', 10)
+        # RGB LED-ek (a színkomponensek 0..1 között, az alfát nem használjuk)
+        self.create_subscription(ColorRGBA, '/led_left', lambda msg: self.set_led("ledL", msg), 10)
+        self.create_subscription(ColorRGBA, '/led_right', lambda msg: self.set_led("ledR", msg), 10)
         
         # --- Internal State ---
         self.last_x = 0.0
@@ -73,6 +76,11 @@ class ArduinoBridge(Node):
         # 4. Send JSON to Arduino
         payload = {"cmd": "mot", "val": [pwm_l, pwm_r]}
         self.send_json(payload)
+
+    def set_led(self, cmd, msg):
+        """ColorRGBA -> a firmware 24 bites 0xRRGGBB színe."""
+        r, g, b = (max(0, min(255, round(c * 255))) for c in (msg.r, msg.g, msg.b))
+        self.send_json({"cmd": cmd, "val": (r << 16) | (g << 8) | b})
 
     def send_json(self, data):
         if self.ser and self.ser.is_open:

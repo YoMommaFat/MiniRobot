@@ -11,8 +11,11 @@
     <div id="emotion-toggle" onclick="toggleEmotions()" title="Érzelmek Tesztelése">🎭</div>
     <div id="debug-toggle" onclick="toggleDebug()" title="Mérnöki Műszerfal">⚙️</div>
 
+    <!-- ÁLLAPOTFELIRAT: függőlegesen középen a kijelző teteje és az arc teteje között (app.js) -->
+    <div class="status" id="status">Ébredezek</div>
+
     <div class="visor-container">
-        <div class="visor">
+        <div class="visor" id="visor">
             <div class="brow left" id="brow-l"></div>
             <div class="brow right" id="brow-r"></div>
             <div class="eye left" id="eye-l"></div>
@@ -20,6 +23,9 @@
             <div class="mouth" id="mouth"></div>
         </div>
     </div>
+
+    <!-- A FELHASZNÁLÓ SZÖVEGE (terminálszerűen, alul) -->
+    <div class="transcript" id="transcript"><span class="cursor"></span></div>
 
     <!-- ÉRZELEM TESZT PANEL (A te gombjaid! Alapból rejtve, a 🎭 gombbal nyílik) -->
     <div class="controls" id="controls" style="display: none; flex-direction: column; align-items: center; position: absolute; bottom: 20px; z-index: 100;">
@@ -86,11 +92,23 @@
         
         <!-- 3. OSZLOP -->
         <div class="debug-col">
-            <h3>AI & RENDSZER</h3>
-            <div class="ai-status">
-                <span class="ai-dot" id="ai-asr"></span> HALLÁS<br>
-                <span class="ai-dot" id="ai-llm"></span> GONDOLKODÁS<br>
-                <span class="ai-dot" id="ai-tts"></span> BESZÉD
+            <h3>RENDSZER</h3>
+            <div class="led-control">
+                <div class="led-row">
+                    <span>BAL LED</span>
+                    <input type="color" value="#000000" oninput="ledPicked('left', this.value)">
+                </div>
+                <div class="led-row">
+                    <span>JOBB LED</span>
+                    <input type="color" value="#000000" oninput="ledPicked('right', this.value)">
+                </div>
+                <div class="led-presets">
+                    <button style="background:#f00" onclick="ledPreset('#ff0000')"></button>
+                    <button style="background:#0f0" onclick="ledPreset('#00ff00')"></button>
+                    <button style="background:#00f" onclick="ledPreset('#0000ff')"></button>
+                    <button style="background:#fff" onclick="ledPreset('#ffffff')"></button>
+                    <button class="off" onclick="ledPreset('#000000')">KI</button>
+                </div>
             </div>
             <button class="panic-btn" onclick="sendPanic()">VÉSZLEÁLLÍTÁS</button>
         </div>
