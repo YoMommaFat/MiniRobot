@@ -2,6 +2,7 @@
 
 import json
 import os
+import random
 import threading
 
 # ROS 2 naplósorok időbélyeg nélkül
@@ -9,6 +10,7 @@ os.environ["RCUTILS_CONSOLE_OUTPUT_FORMAT"] = "[{name}] [{severity}]: {message}"
 
 import rclpy
 from langchain_core.runnables import RunnableConfig
+from langchain_core.tools import tool
 from rai.agents import BaseAgent, wait_for_shutdown
 from rai.agents.langchain import (
     HRICallbackHandler,
@@ -23,6 +25,20 @@ from std_msgs.msg import String
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ERROR_REPLY = "[SORRY] Most nem tudok válaszolni, nem érem el a felhőt."
+
+# Ébredéskor ezek közül mond egyet véletlenszerűen (a Gemini nélkül, azonnal)
+WAKE_PHRASES = [
+    "[SUCCESS] Itt vagyok!",
+    "[SUCCESS] Jó reggelt! Miben segíthetek?",
+    "[AFFECTION] Szia, már hiányoztál!",
+    "[CURIOSITY] Ébren vagyok. Mi újság?",
+    "[WINK] Csak szundikáltam egy kicsit.",
+    "[SUCCESS] Kipihentem magam, mehetünk!",
+    "[CURIOSITY] Hű, mennyi ideig aludtam?",
+    "[AFFECTION] De jó, hogy felébresztettél!",
+    "[WINK] Álmodtam valami szépet. Na, mit csináljunk?",
+    "[SUCCESS] Feltöltődtem. Kérdezz bátran!",
+]
 
 
 def load_system_prompt() -> str:
@@ -48,8 +64,16 @@ class MiniRobotAgent(BaseAgent):
         self.log = get_logger("agent")
 
         self.hri_connector = ROS2HRIConnector()
+
+        @tool
+        def go_to_sleep() -> str:
+            """Elalszol: nem hallasz semmit, amíg valaki meg nem nyomja az Ébredj gombot a kijelződön.
+            Akkor hívd, ha a felhasználó azt kéri, hogy aludj, pihenj vagy ne figyelj rá."""
+            self._publish_string(self.state_pub, "SLEEPING")
+            return "Elaludtál. Köszönj el röviden, és mondd, hogy a gombbal lehet felébreszteni."
+
         self.agent = create_react_runnable(
-            tools=[],
+            tools=[go_to_sleep],
             system_prompt=SystemMultimodalMessage(content=load_system_prompt()),
         )
         self.state = ReActAgentState(messages=[])
@@ -62,6 +86,8 @@ class MiniRobotAgent(BaseAgent):
         self.face_pub = self.node.create_publisher(String, "/cmd_face", 10)
         self.state_pub = self.node.create_publisher(String, "/robot_state", 10)
         self.tts_pub = self.node.create_publisher(HRIMessage, "/to_human", 10)
+        self.node.create_subscription(String, "/robot_state", self.on_robot_state, 10)
+        threading.Thread(target=rclpy.spin, args=(self.node,), daemon=True).start()
 
         # A RAI a bejövő üzeneteket több szálon adja át. Mi csak a legfrissebb kérdést tesszük el,
         # és egyetlen saját szál válaszol sorban; a válaszadás közben érkezett régebbi kérdések elvesznek.
@@ -72,6 +98,11 @@ class MiniRobotAgent(BaseAgent):
 
         self.hri_connector.register_callback("/from_human", self.on_question)
         self.log.info("Agent node started successfully. Waiting for questions on /from_human!")
+
+    def on_robot_state(self, msg: String):
+        if msg.data == "AWAKE":  # az Ébredj gomb megnyomása
+            self._publish_tts(random.choice(WAKE_PHRASES))
+            self._publish_tts("", seq_end=True)
 
     def on_question(self, message: ROS2HRIMessage):
         if not (message.text or "").strip():

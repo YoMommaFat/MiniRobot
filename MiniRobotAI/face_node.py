@@ -20,7 +20,7 @@ from std_msgs.msg import Bool, String
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
-# Állapotok: BOOTING, LISTENING, HEARING, TRANSCRIBING, THINKING, SPEAKING, ERROR
+# Állapotok: BOOTING, LISTENING, HEARING, TRANSCRIBING, THINKING, SPEAKING, ERROR, SLEEPING
 # (a kiírt szövegek a web_ui/app.js-ben vannak)
 
 
@@ -33,6 +33,7 @@ class WebFaceNode(Node):
         self.ws_port = cfg.get("ws_port", 8765)
 
         self.state = "BOOTING"
+        self.sleeping = False
         self.ws_clients = set()
         self.loop = None
 
@@ -41,6 +42,7 @@ class WebFaceNode(Node):
         self.create_subscription(String, "/voice_commands", self.on_voice_command, 10)
         self.create_subscription(HRIMessage, "/from_human", self.on_question, 10)
         self.create_subscription(String, "/robot_state", self.on_robot_state, 10)
+        self.state_pub = self.create_publisher(String, "/robot_state", 10)  # ébresztés a kijelző gombjáról
         self.boot_timer = self.create_timer(1.0, self.check_ready)
 
         threading.Thread(target=lambda: asyncio.run(self.run_ws()), daemon=True).start()
@@ -48,8 +50,8 @@ class WebFaceNode(Node):
 
     # --- Állapotgép ---
 
-    def set_state(self, state: str):
-        if state == self.state:
+    def set_state(self, state: str, force: bool = False):
+        if state == self.state and not force:
             return
         self.state = state
         self.get_logger().info(f"State: {state}")
@@ -65,12 +67,16 @@ class WebFaceNode(Node):
             self.set_state("LISTENING")
 
     def on_voice_command(self, msg: String):
+        if self.sleeping:
+            return
         if msg.data == "pause":     # az ASR beszédet hall (felvétel közben folyamatosan jön)
             self.set_state("HEARING")
         elif msg.data == "stop":    # vége a felvételnek, indul az átírás
             self.set_state("TRANSCRIBING")
 
     def on_question(self, msg: HRIMessage):
+        if self.sleeping:
+            return
         text = msg.text.strip()
         if not text:  # zaj volt, az agent eldobja
             self.set_state("LISTENING")
@@ -80,6 +86,10 @@ class WebFaceNode(Node):
 
     def on_speaking(self, msg: Bool):
         self.broadcast({"type": "speaking", "value": msg.data})
+        if self.sleeping:
+            if not msg.data:  # az elköszönés végén újra küldjük, hogy az arc alvó legyen
+                self.set_state("SLEEPING", force=True)
+            return
         if msg.data:
             if self.state != "ERROR":   # a hibaüzenet alatt a hiba felirat marad
                 self.set_state("SPEAKING")
@@ -87,7 +97,19 @@ class WebFaceNode(Node):
             self.set_state("LISTENING")
 
     def on_robot_state(self, msg: String):
-        self.set_state(msg.data)
+        if msg.data == "SLEEPING":
+            self.sleeping = True
+            self.set_state("SLEEPING")
+        elif msg.data == "AWAKE":
+            self.sleeping = False
+            self.set_state("LISTENING")
+        else:
+            self.set_state(msg.data)
+
+    def wake_up(self):
+        msg = String()
+        msg.data = "AWAKE"
+        self.state_pub.publish(msg)
 
     def on_emotion(self, msg: String):
         self.get_logger().info(f"Emotion command received: {msg.data}")
@@ -111,8 +133,9 @@ class WebFaceNode(Node):
         self.ws_clients.add(websocket)
         try:
             await websocket.send(json.dumps({"type": "state", "value": self.state}))
-            async for _ in websocket:
-                pass
+            async for message in websocket:
+                if json.loads(message).get("type") == "wake":  # az Ébredj gomb
+                    self.wake_up()
         except Exception:
             pass
         finally:

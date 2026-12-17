@@ -5,7 +5,7 @@ import rclpy
 import threading
 from rclpy.node import Node
 from rclpy.logging import get_logger
-from std_msgs.msg import Bool
+from std_msgs.msg import Bool, String
 from rai.communication.ros2 import ROS2Context
 from rai_s2s.asr.agents.asr_agent import SpeechRecognitionAgent
 from rai_s2s.asr.models import SileroVAD
@@ -45,16 +45,35 @@ class MuteableVAD:
         self._was_speech = False
         self.real_vad.reset()
 
-# ROS 2 Node listening to TTS "speaking" signals
+# ROS 2 Node: a mikrofon néma, ha a robot beszél (TTS) vagy alszik
 class MuteListenerNode(Node):
     def __init__(self, muteable_vad):
         super().__init__('asr_mute_listener')
         self.muteable_vad = muteable_vad
-        self.sub = self.create_subscription(Bool, '/robot_speaking', self.listener_callback, 10)
-        
-    def listener_callback(self, msg):
-        self.muteable_vad.is_muted = msg.data
-        status = "MUTED (Robot speaking)" if msg.data else "LISTENING (Robot finished)"
+        self.speaking = False
+        self.sleeping = False
+        self.create_subscription(Bool, '/robot_speaking', self.on_speaking, 10)
+        self.create_subscription(String, '/robot_state', self.on_robot_state, 10)
+
+    def on_speaking(self, msg):
+        self.speaking = msg.data
+        self.update()
+
+    def on_robot_state(self, msg):
+        if msg.data == "SLEEPING":
+            self.sleeping = True
+        elif msg.data == "AWAKE":
+            self.sleeping = False
+        self.update()
+
+    def update(self):
+        self.muteable_vad.is_muted = self.speaking or self.sleeping
+        if self.sleeping:
+            status = "MUTED (Robot sleeping)"
+        elif self.speaking:
+            status = "MUTED (Robot speaking)"
+        else:
+            status = "LISTENING"
         self.get_logger().info(f"Microphone status: {status}")
 
 @ROS2Context()

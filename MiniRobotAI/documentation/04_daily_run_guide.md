@@ -71,6 +71,10 @@ Amint mind a 6 terminál fut:
 4. Mialatt a robot beszél, az arc mozgatja a száját, a 3. terminál pedig kiírja, hogy `MUTED (Robot speaking)`, hogy a mikrofon ne hallja a saját hangját.
 5. Ha benyomod a fizikai ütközőket, vagy felemeled a robotot, a Webes Műszerfalon látni fogod a vizuális visszajelzést.
 
+Az arc fölötti felirat mutatja, mit csinál éppen a robot: *Ébredezek* (még indul), *Figyelek* (beszédre vár), *Hallgatlak* (beszédet hall), *Leírom* és *Gondolkodom* (dolgozik a válaszon), *Beszélek*, *Gondom van* (nem éri el a felhőt) és *Alszom*. A kijelző alján zölddel a legutóbbi kérdésed látszik.
+
+Ha azt mondod neki, hogy aludjon vagy pihenjen, elköszön és elalszik: ilyenkor nem hall semmit, és semmi nem megy a felhőbe. Felébreszteni a kijelzőn az arc alatt megjelenő **Ébredj!** gombbal lehet.
+
 ---
 
 ## 4. Leállítás

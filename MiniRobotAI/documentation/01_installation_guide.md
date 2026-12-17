@@ -287,20 +287,46 @@ A `cmdline.txt` egyetlen sor, a beállítás a sor végére kerül. Visszaállí
 
 Ellenőrzés: újraindítás után húzd ki a Full HD monitort, és csatlakozz RDP-vel. A Full HD képet kell látnod.
 
-### 8.4 Érintővezérlő bekapcsolása
-Szerkeszd a `/boot/firmware/config.txt` fájlt (`sudo nano /boot/firmware/config.txt`), és add hozzá:
+### 8.4 Érintővezérlő
+Az érintővezérlőt (XPT2046) a Linux `ads7846` drivere kezeli. Az Ubuntu `ads7846` overlay-ében az érintésjelző láb (PENIRQ) polaritása fordítva van megadva, ezért az érintések nem jutnak át. A hangkártyához hasonlóan (9. fejezet) javított overlay-t készítünk `ads7846-fixed` néven:
+```bash
+sudo apt install -y device-tree-compiler
+cd ~
+dtc -I dtb -O dts -o ads7846-fixed.dts /boot/firmware/overlays/ads7846.dtbo 2>/dev/null
+sed -i 's/pendown-gpio = <0xffffffff 0xff 0x00>;/pendown-gpio = <0xffffffff 0xff 0x01>;/' ads7846-fixed.dts
+grep pendown-gpio ads7846-fixed.dts
+dtc -I dts -O dtb -o ads7846-fixed.dtbo ads7846-fixed.dts 2>/dev/null
+sudo cp ads7846-fixed.dtbo /boot/firmware/overlays/
+```
+A `grep` kimenete `0x01>;`-re kell, hogy végződjön.
+
+A `/boot/firmware/config.txt` végére (`sudo nano /boot/firmware/config.txt`):
 ```ini
 # Érintőképernyő (XPT2046 az SPI buszon)
 dtparam=spi=on
-dtoverlay=ads7846,cs=1,penirq=25,penirq_pull=2,speed=50000,keep_vref_on=0
+dtoverlay=ads7846-fixed,cs=1,penirq=25,penirq_pull=2,speed=50000,xohms=100
+dtparam=xmin=200,xmax=3900,ymin=200,ymax=3900
 ```
-
-### 8.5 Érintés kalibrálása (csak ha szükséges)
-Ha az érintés helye nem egyezik a képpel, kalibrációs mátrix adható meg. Fájl: `sudo nano /etc/udev/rules.d/99-touchscreen.rules`
+A `config.txt` egy sora legfeljebb 100 karakter lehet, ezért vannak a tartományértékek külön `dtparam` sorban. Újraindítás után érintés nélkül a megszakításszámláló nem nő:
 ```bash
-ENV{ID_INPUT_TOUCHSCREEN}=="1", ENV{LIBINPUT_CALIBRATION_MATRIX}="1 0 0 0 1 0"
+grep -i ads7846 /proc/interrupts; sleep 5; grep -i ads7846 /proc/interrupts
 ```
-Az `1 0 0 0 1 0` az alapértelmezett (nem módosít semmit), ez csak kiinduló minta. Módosítás után újraindítás szükséges.
+Érintéskor a `sudo evtest` (az `ADS7846 Touchscreen` eszközt választva) folyamatos `ABS_X`/`ABS_Y` mintákat mutat.
+
+### 8.5 Az érintés hozzárendelése a robot kijelzőhöz
+Két monitornál a GNOME nem tudja, melyikhez tartozik az érintő, ezt meg kell adni. A kijelzők azonosítói (csatlakozó, gyártó, típus, sorozatszám):
+```bash
+gdbus call --session --dest org.gnome.Mutter.DisplayConfig --object-path /org/gnome/Mutter/DisplayConfig --method org.gnome.Mutter.DisplayConfig.GetCurrentState | grep -o "('HDMI-[0-9]', '[^']*', '[^']*', '[^']*')"
+```
+A MiniRoboton a robot kijelzője `('HDMI-1', 'MPI', 'MPI5008', 'B3432845')`. Az érintő (azonosítója `0000:1ea6`) hozzárendelése ehhez:
+```bash
+gsettings set org.gnome.desktop.peripherals.touchscreen:/org/gnome/desktop/peripherals/touchscreens/0000:1ea6/ output "['MPI', 'MPI5008', 'B3432845']"
+```
+Ellenőrzés: a válasz a robot kijelzőjének helye és mérete, pl. `((1920, 0, 480, 800),)`.
+```bash
+gdbus call --session --dest org.gnome.Mutter.InputMapping --object-path /org/gnome/Mutter/InputMapping --method org.gnome.Mutter.InputMapping.GetDeviceMapping /dev/input/event5
+```
+Kijelzőcsere után a beállítást az új kijelző azonosítóival meg kell ismételni. Az elforgatást (8.3) a GNOME az érintésre is alkalmazza.
 
 ---
 

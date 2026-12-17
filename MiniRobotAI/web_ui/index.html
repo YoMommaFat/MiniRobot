@@ -25,7 +25,10 @@
     </div>
 
     <!-- A FELHASZNÁLÓ SZÖVEGE (terminálszerűen, alul) -->
-    <div class="transcript" id="transcript"><span class="cursor"></span></div>
+    <div class="transcript faded" id="transcript"></div>
+
+    <!-- ÉBREDJ GOMB: csak alvás közben látszik -->
+    <button class="wake-btn" id="wake-btn" onclick="wakeUp()">Ébredj!</button>
 
     <!-- ÉRZELEM TESZT PANEL (A te gombjaid! Alapból rejtve, a 🎭 gombbal nyílik) -->
     <div class="controls" id="controls" style="display: none; flex-direction: column; align-items: center; position: absolute; bottom: 20px; z-index: 100;">

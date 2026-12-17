@@ -52,37 +52,70 @@ body {
     text-shadow: 0 0 10px var(--face-color), 0 0 25px var(--face-color);
     transition: opacity 0.5s ease, color 0.4s ease, text-shadow 0.4s ease;
 }
-.status.faded { opacity: 0; }
+.status.faded,
+.transcript.faded { opacity: 0; }
 
-/* --- A FELHASZNÁLÓ SZÖVEGE (alul, terminálszerűen, legfeljebb 2 sor) --- */
+/* --- A FELHASZNÁLÓ SZÖVEGE (alul igazítva, terminálszerűen, legfeljebb 5 sor; a hosszabbnak az eleje látszik) --- */
 .transcript {
     position: fixed;
     left: 20px;
     right: 20px;
     bottom: 20px;
-    max-height: 2.8em;              /* 2 sor */
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 5;
+    transition: opacity 0.5s ease;
     overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    justify-content: flex-end;      /* a legújabb sor marad lent, a régiek kifutnak felül */
     font-family: 'DejaVu Sans Mono', 'Consolas', monospace;
     font-size: 16px;
     line-height: 1.4em;
     color: #33ff33;
     text-shadow: 0 0 6px rgba(51, 255, 51, 0.6);
 }
-.transcript .line::before { content: "> "; opacity: 0.7; }
-.transcript .cursor {
-    display: inline-block;
-    width: 0.6em;
-    height: 1.1em;
-    background: #33ff33;
-    vertical-align: text-bottom;
-    animation: blink 1s steps(1) infinite;
-}
-@keyframes blink { 50% { opacity: 0; } }
 body.debug-active .transcript,
-body.emotions-active .transcript { display: none; }
+body.emotions-active .transcript,
+body.sleeping .transcript { display: none; }
+
+/* --- ÉBREDJ GOMB (csak alvás közben; az arc alja és a kijelző alja között középen, a top értékét az app.js állítja) --- */
+.wake-btn {
+    display: none;
+    position: fixed;
+    top: 0;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    padding: 18px 50px;
+    font-size: 34px;
+    letter-spacing: 2px;
+    white-space: nowrap;
+    color: var(--face-color);
+    background: transparent;
+    border: 3px solid var(--face-color);
+    border-radius: 40px;
+    box-shadow: 0 0 15px var(--face-color), inset 0 0 15px var(--face-color);
+    text-shadow: 0 0 10px var(--face-color);
+    cursor: pointer;
+}
+body.sleeping .wake-btn { display: block; }
+body.debug-active .wake-btn,
+body.emotions-active .wake-btn { display: none; }
+
+/* --- ÉRINTÉSJELZŐ: kitáguló, elhalványuló kör az érintés helyén --- */
+.touch-ripple {
+    position: fixed;
+    width: 40px;
+    height: 40px;
+    margin: -20px 0 0 -20px;
+    border: 3px solid var(--face-color);
+    border-radius: 50%;
+    box-shadow: 0 0 12px var(--face-color);
+    pointer-events: none;
+    z-index: 1000;
+    animation: ripple 0.5s ease-out forwards;
+}
+@keyframes ripple {
+    from { transform: scale(0.3); opacity: 1; }
+    to   { transform: scale(1.6); opacity: 0; }
+}
 
 /* --- EYES --- */
 .eye {

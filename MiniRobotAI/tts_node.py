@@ -37,6 +37,7 @@ class TTSNode(Node):
             cfg = json.load(f).get("tts", {})
         model = cfg.get("piper_model", "hu_HU-berta-medium.onnx")
         self.audio_device = cfg.get("audio_device", "default")
+        self.speaking_delay = cfg.get("speaking_delay", 0.1)
 
         self.get_logger().info(f"Loading Piper model ({model}) into memory...")
         self.voice = PiperVoice.load(os.path.join(BASE_DIR, model))
@@ -47,6 +48,7 @@ class TTSNode(Node):
 
         self.buffer = ""
         self.sentences = queue.Queue()
+        self.speak_timer = None
         threading.Thread(target=self.speaker_loop, daemon=True).start()
         self.get_logger().info("Local TTS (Piper) node started. Waiting for text...")
 
@@ -95,13 +97,18 @@ class TTSNode(Node):
                     self.set_speaking(False)  # üres válasz: az arc ne ragadjon gondolkodáson
                 continue
 
-            if aplay is None:
-                self.set_speaking(True)
+            first = aplay is None
+            if first:
                 aplay = self.start_aplay()
             try:
                 for chunk in self.voice.synthesize(item):
                     aplay.stdin.write(chunk.audio_int16_bytes)
                 aplay.stdin.flush()
+                if first:
+                    # A "beszélek" jel csak akkor megy ki, amikor az első mondat hangja már az aplay-nél van
+                    # (a szintézis a Pi-n 1-2 mp is lehet), és még a hangkimenet pufferének idejét is kivárja.
+                    self.speak_timer = threading.Timer(self.speaking_delay, self.set_speaking, args=(True,))
+                    self.speak_timer.start()
             except (BrokenPipeError, OSError) as e:
                 self.get_logger().error(f"aplay stopped: {e}")
                 self.finish(aplay)
@@ -119,6 +126,9 @@ class TTSNode(Node):
             aplay.stdin.close()  # az aplay kijátssza a maradékot, aztán kilép
         except (BrokenPipeError, OSError):
             pass
+        if self.speak_timer is not None:
+            self.speak_timer.join()  # a "beszélek" jel mindenképp kimenjen a "kész" előtt
+            self.speak_timer = None
         aplay.wait()
         time.sleep(TAIL_SECONDS)
         self.set_speaking(False)

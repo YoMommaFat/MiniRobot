@@ -14,7 +14,7 @@
     "sample_rate": 16000,
 
     "_vad_threshold_info": "Hangérzékelési (VAD) érzékenységi küszöb (0.0 - 1.0). Alacsonyabb = érzékenyebb a halk beszédre; magasabb = jobban szűri a háttérzajt.",
-    "vad_threshold": 0.4,
+    "vad_threshold": 0.5,
 
     "_grace_period_info": "Másodpercben megadott csend-várakozás a beszéd végén, mielőtt a mondatot lezártnak tekinti és elküldi leiratozásra.",
     "grace_period": 1.5,
@@ -30,7 +30,10 @@
     "piper_model": "hu_HU-berta-medium.onnx",
 
     "_audio_device_info": "Kimeneti ALSA lejátszó eszköz neve az aplay parancshoz ('default' = a rendszer alapértelmezett kimenete a PipeWire-en keresztül).",
-    "audio_device": "default"
+    "audio_device": "default",
+
+    "_speaking_delay_info": "Másodperc, ennyivel az első hang kiírása után indul a száj mozgása (a hangkimenet pufferét egyenlíti ki). Ha a száj még mindig előbb mozdul, mint a hang, növeld; ha később, csökkentsd.",
+    "speaking_delay": 0.1
   },
 
   "face": {

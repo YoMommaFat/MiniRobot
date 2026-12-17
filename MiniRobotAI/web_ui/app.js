@@ -17,7 +17,8 @@ const emotions = {
     "CURIOSITY": { color: "cyan", eyes: "normal", mouth: "circle", brow: "hidden" },
     "THINKING": { color: "cyan", eyes: "closed", mouth: "normal", brow: "hidden" },
     "SUCCESS": { color: "lime", eyes: "happy", mouth: "smile", brow: "hidden" },
-    "SORRY": { color: "cyan", eyes: "normal", mouth: "sad", brow: "visible sad" }
+    "SORRY": { color: "cyan", eyes: "normal", mouth: "sad", brow: "visible sad" },
+    "SLEEPING": { color: "dodgerblue", eyes: "closed", mouth: "slight", brow: "hidden" }
 };
 
 function setEmotion(name) {
@@ -59,7 +60,8 @@ const STATUS_TEXT = {
     TRANSCRIBING: "Leírom",
     THINKING: "Gondolkodom",
     SPEAKING: "Beszélek",
-    ERROR: "Gondom van"
+    ERROR: "Gondom van",
+    SLEEPING: "Alszom"
 };
 const FADE_MS = 500;
 const statusEl = document.getElementById('status');
@@ -67,20 +69,24 @@ let targetText = statusEl.textContent;
 let fading = false;
 
 // Állapothoz kötött arc: ébredéskor szívszem, figyeléskor alaparc (így a válasz érzelme nem ragad be)
-const STATE_EMOTION = { BOOTING: "AFFECTION", LISTENING: "READY" };
+const STATE_EMOTION = { BOOTING: "AFFECTION", LISTENING: "READY", SLEEPING: "SLEEPING" };
 
 function setStatus(state) {
     if (!STATUS_TEXT[state]) return;
     if (STATE_EMOTION[state]) setEmotion(STATE_EMOTION[state]);
+    document.body.classList.toggle('sleeping', state === 'SLEEPING');
     targetText = STATUS_TEXT[state];
     if (!fading && statusEl.textContent !== targetText) fadeToTarget();
 }
 
-// A felirat a kijelző teteje és az arc teteje között középen áll
+// A felirat a kijelző teteje és az arc teteje között, az Ébredj gomb az arc alja és a kijelző alja között áll középen
 const visorEl = document.getElementById('visor');
+const wakeBtnEl = document.getElementById('wake-btn');
 
 function positionStatus() {
-    statusEl.style.top = (visorEl.getBoundingClientRect().top / 2) + 'px';
+    const rect = visorEl.getBoundingClientRect();
+    statusEl.style.top = (rect.top / 2) + 'px';
+    wakeBtnEl.style.top = ((rect.bottom + window.innerHeight) / 2) + 'px';
 }
 
 // Panelváltáskor az arc elcsúszik: az átmenet alatt (kb. 0,6 mp) képkockánként igazítjuk
@@ -109,20 +115,37 @@ function fadeToTarget() {
     }, FADE_MS);
 }
 
-// --- A FELHASZNÁLÓ SZÖVEGE ---
-// Minden kérdés új sor, a villogó kurzor az utolsó sor végén áll. A CSS csak az utolsó 2 sort mutatja.
+// --- A FELHASZNÁLÓ SZÖVEGE: csak a legutóbbi kérdés; a régi 0,5 mp alatt eltűnik, az új 0,5 mp alatt megjelenik ---
 const transcriptEl = document.getElementById('transcript');
-const cursorEl = transcriptEl.querySelector('.cursor');
-const MAX_LINES = 20;
+let transcriptTimer = null;
 
-function addUserText(text) {
-    const line = document.createElement('div');
-    line.className = 'line';
-    line.textContent = text + ' ';
-    line.appendChild(cursorEl);
-    transcriptEl.appendChild(line);
-    while (transcriptEl.children.length > MAX_LINES) transcriptEl.removeChild(transcriptEl.firstChild);
+function showUserText(text) {
+    clearTimeout(transcriptTimer);
+    transcriptEl.classList.add('faded');
+    transcriptTimer = setTimeout(() => {
+        transcriptEl.textContent = '> ' + text;
+        transcriptEl.classList.remove('faded');
+    }, transcriptEl.textContent ? FADE_MS : 0);
 }
+
+// --- ÉBRESZTÉS (az Ébredj gomb a face_node-nak szól) ---
+let faceSocket = null;
+
+function wakeUp() {
+    if (faceSocket && faceSocket.readyState === WebSocket.OPEN) {
+        faceSocket.send(JSON.stringify({ type: 'wake' }));
+    }
+}
+
+// --- ÉRINTÉSJELZŐ: minden érintés/kattintás helyén egy rövid, kitáguló kör ---
+document.addEventListener('pointerdown', (e) => {
+    const ripple = document.createElement('div');
+    ripple.className = 'touch-ripple';
+    ripple.style.left = e.clientX + 'px';
+    ripple.style.top = e.clientY + 'px';
+    document.body.appendChild(ripple);
+    ripple.addEventListener('animationend', () => ripple.remove());
+});
 
 window.setEmotion = setEmotion;
 window.setSpeaking = setSpeaking;
@@ -130,6 +153,7 @@ window.setSpeaking = setSpeaking;
 function connectWebSocket() {
     const host = window.location.hostname || 'localhost';
     const ws = new WebSocket('ws://' + host + ':8765');
+    faceSocket = ws;
 
     ws.onopen = () => {
         console.log("Successfully connected to ROS 2 Face Node!");
@@ -147,7 +171,7 @@ function connectWebSocket() {
             } else if (data.type === 'state') {
                 setStatus(data.value);
             } else if (data.type === 'user_text') {
-                addUserText(data.value);
+                showUserText(data.value);
             }
         } catch (e) {
             console.error("Error parsing WebSocket message:", e);
