@@ -406,8 +406,16 @@ function ledPicked(side, hex) {
     }
 }
 
+// Színárnyalat (0..359) -> telített szín #rrggbb alakban
+function hueToHex(h) {
+    const f = n => {
+        const k = (n + h / 60) % 6;
+        return Math.round(255 * (1 - Math.max(0, Math.min(k, 4 - k, 1))));
+    };
+    return '#' + [f(5), f(3), f(1)].map(v => v.toString(16).padStart(2, '0')).join('');
+}
+
 function ledPreset(hex) {
-    document.querySelectorAll('.led-row input[type="color"]').forEach(el => { el.value = hex; });
     sendLed('left', hex);
     sendLed('right', hex);
 }

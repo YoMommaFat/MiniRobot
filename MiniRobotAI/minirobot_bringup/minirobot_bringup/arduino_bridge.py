@@ -44,6 +44,10 @@ class ArduinoBridge(Node):
         self.create_subscription(ColorRGBA, '/led_left', lambda msg: self.set_led("ledL", msg), 10)
         self.create_subscription(ColorRGBA, '/led_right', lambda msg: self.set_led("ledR", msg), 10)
         
+        # A NeoPixel frissítése (strip.show) kb. 0,4 ms-ra letiltja az Arduino megszakításait,
+        # ilyenkor a soros porton érkező bájtok elvesznek. LED-parancs után ezért várunk a következő küldéssel.
+        self.led_guard_until = 0.0
+
         # --- Internal State ---
         self.last_x = 0.0
         self.last_y = 0.0
@@ -81,8 +85,12 @@ class ArduinoBridge(Node):
         """ColorRGBA -> a firmware 24 bites 0xRRGGBB színe."""
         r, g, b = (max(0, min(255, round(c * 255))) for c in (msg.r, msg.g, msg.b))
         self.send_json({"cmd": cmd, "val": (r << 16) | (g << 8) | b})
+        self.led_guard_until = time.monotonic() + 0.05  # a firmware fogadó taszkja 20 ms-onként ébred, utána feldolgozás + strip.show
 
     def send_json(self, data):
+        wait = self.led_guard_until - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
         if self.ser and self.ser.is_open:
             try:
                 line = json.dumps(data) + "\n"

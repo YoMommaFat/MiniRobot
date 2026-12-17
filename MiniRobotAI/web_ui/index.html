@@ -94,14 +94,11 @@
         <div class="debug-col">
             <h3>RENDSZER</h3>
             <div class="led-control">
-                <div class="led-row">
-                    <span>BAL LED</span>
-                    <input type="color" value="#000000" oninput="ledPicked('left', this.value)">
-                </div>
-                <div class="led-row">
-                    <span>JOBB LED</span>
-                    <input type="color" value="#000000" oninput="ledPicked('right', this.value)">
-                </div>
+                <!-- Színárnyalat-csúszka a böngésző saját színválasztó ablaka helyett (az kilógna a kis kijelzőről) -->
+                <div class="led-row">BAL LED</div>
+                <input type="range" class="hue-slider" min="0" max="359" value="0" oninput="ledPicked('left', hueToHex(this.value))">
+                <div class="led-row">JOBB LED</div>
+                <input type="range" class="hue-slider" min="0" max="359" value="0" oninput="ledPicked('right', hueToHex(this.value))">
                 <div class="led-presets">
                     <button style="background:#f00" onclick="ledPreset('#ff0000')"></button>
                     <button style="background:#0f0" onclick="ledPreset('#00ff00')"></button>
