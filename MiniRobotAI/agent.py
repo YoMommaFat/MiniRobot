@@ -24,6 +24,8 @@ from rai_interfaces.msg import HRIMessage
 from rclpy.logging import get_logger
 from std_msgs.msg import String
 
+from latency_log import mark
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ERROR_REPLY = "[SORRY] Most nem tudok válaszolni, nem érem el a felhőt."
 
@@ -49,14 +51,42 @@ def load_system_prompt() -> str:
 
 
 class TextOnlyHRICallbackHandler(HRICallbackHandler):
-    """A Gemini a tokent néha tartalomblokkok listájaként küldi; a /to_human csak szöveget fogad."""
+    """A Gemini a tokent néha tartalomblokkok listájaként küldi; a /to_human csak szöveget fogad.
+    Közben a válaszidő-mérés pontjait is naplózza (egy kérdésnél tool-hívás esetén több Gemini-kör is lehet)."""
+
+    _awaiting_first_token = False
+
+    def on_llm_start(self, *args, **kwargs):
+        mark("llm_start")
+        self._awaiting_first_token = True
+        return super().on_llm_start(*args, **kwargs)
 
     def on_llm_new_token(self, token, **kwargs):
         if isinstance(token, list):
             token = "".join(b.get("text", "") for b in token if isinstance(b, dict))
         elif not isinstance(token, str):
             token = str(token)
+        if self._awaiting_first_token and token.strip():
+            mark("llm_first_token")
+            self._awaiting_first_token = False
         return super().on_llm_new_token(token, **kwargs)
+
+    def on_llm_end(self, response, **kwargs):
+        mark("llm_end", **_token_usage(response))
+        return super().on_llm_end(response, **kwargs)
+
+
+def _token_usage(response) -> dict:
+    """Token-számok a Gemini válaszából (gondolkodás = reasoning_tokens), ha a LangChain átadja."""
+    try:
+        usage = response.generations[0][0].message.usage_metadata or {}
+    except (AttributeError, IndexError, TypeError):
+        return {}
+    return {
+        "input_tokens": usage.get("input_tokens"),
+        "output_tokens": usage.get("output_tokens"),
+        "reasoning_tokens": (usage.get("output_token_details") or {}).get("reasoning"),
+    }
 
 
 class MiniRobotAgent(BaseAgent):
@@ -104,6 +134,7 @@ class MiniRobotAgent(BaseAgent):
             self._publish_tts("", seq_end=True)
 
     def on_question(self, message: ROS2HRIMessage):
+        mark("question_received")
         if (message.text or "").strip():  # üres: a Whisper nem talált beszédet
             self._questions.put(message)
 
@@ -116,6 +147,7 @@ class MiniRobotAgent(BaseAgent):
         self._publish_string(self.face_pub, "THINKING")
         self.state["messages"].append(message.to_langchain())
         try:
+            mark("llm_request")
             self.state = self.agent.invoke(
                 self.state, config=RunnableConfig(callbacks=[self.callback_handler])
             )

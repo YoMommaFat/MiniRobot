@@ -24,6 +24,8 @@ from rai_interfaces.msg import HRIMessage
 from rclpy.node import Node
 from std_msgs.msg import Bool, String
 
+from latency_log import mark
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 EMOTION_TAG = re.compile(r"\[([A-Z_]+)\]\s*")
 UNFINISHED_TAG = re.compile(r"\[[A-Z_]*$")
@@ -51,6 +53,7 @@ class TTSNode(Node):
         self.create_subscription(HRIMessage, "/to_human", self.on_text, 10)
 
         self.buffer = ""
+        self.first_sentence_queued = False  # válaszidő-méréshez: a válasz első mondata már a sorban van
         self.sentences = queue.Queue()
         self.speak_timer = None
         threading.Thread(target=self.speaker_loop, daemon=True).start()
@@ -68,6 +71,7 @@ class TTSNode(Node):
             self.queue_sentence(UNFINISHED_TAG.sub("", self.buffer))
             self.buffer = ""
             self.sentences.put(END_OF_ANSWER)
+            self.first_sentence_queued = False
             return
 
         if UNFINISHED_TAG.search(self.buffer):
@@ -80,6 +84,9 @@ class TTSNode(Node):
     def queue_sentence(self, text: str):
         text = text.strip()
         if text:
+            if not self.first_sentence_queued:
+                mark("first_sentence", chars=len(text))
+                self.first_sentence_queued = True
             self.get_logger().info(f"Readout: {text}")
             self.sentences.put(text)
 
@@ -107,8 +114,14 @@ class TTSNode(Node):
                 self.set_speaking(True)  # mikrofon némítása, még a hang előtt
                 aplay = self.start_aplay()
             try:
+                timing = first  # válaszidő-mérés: a válasz első hangja
+                if timing:
+                    mark("piper_start")
                 for chunk in self.voice.synthesize(item):
                     aplay.stdin.write(chunk.audio_int16_bytes)
+                    if timing:
+                        mark("audio_out", audio_s=round(len(chunk.audio_int16_bytes) / 2 / self.voice.config.sample_rate, 2))
+                        timing = False
                 aplay.stdin.flush()
                 if first:
                     # A száj csak akkor indul, amikor az első mondat hangja már az aplay-nél van

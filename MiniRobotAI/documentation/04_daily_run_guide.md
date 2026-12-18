@@ -118,3 +118,9 @@ htop
 ```
 *(Kilépés: `q` vagy `F10`).*
 *Tipp: Ha telepítve van a rendszereden, a `btop` parancs sokkal szebb, grafikus hardver-monitorozó felületet ad.*
+
+### Válaszidő mérése
+A `robot_config.json` `debug` részében a `"latency_log": true` beállítás után (és a robot újraindítása után) az `asr_node`, az `agent` és a `tts_node` minden kérdésnél naplózza a válasz lépéseinek idejét a `~/minirobot_latency.log` fájlba: a beszéd vége, a grace period vége, a leirat, a Gemini kérés, első tokenje és vége (token-számokkal), az első mondat, a Piper indulása és az első hang. Soronként: monoton idő másodpercben, esemény, kiegészítő adatok JSON-ban. Az Update ikon a Pi-n tett módosítást visszaállítja a repóban lévő értékre. Új mérés előtt töröld a régi naplót:
+```bash
+rm ~/minirobot_latency.log
+```

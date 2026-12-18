@@ -1,6 +1,8 @@
+import io
 import os
 import json
 import time
+import numpy as np
 import rclpy
 import threading
 from rclpy.node import Node
@@ -13,6 +15,8 @@ from rai_s2s.asr.agents.asr_agent import SpeechRecognitionAgent
 from rai_s2s.asr.models import SileroVAD
 from rai_s2s.asr.models.open_ai_whisper import OpenAIWhisper
 from rai_s2s.sound_device import SoundDeviceConfig
+from scipy.io import wavfile
+from latency_log import mark
 
 # Remove ROS 2 UNIX timestamps from terminal output globally
 os.environ["RCUTILS_CONSOLE_OUTPUT_FORMAT"] = "[{name}] [{severity}]: {message}"
@@ -24,6 +28,7 @@ class MuteableVAD:
         self.real_vad = real_vad
         self.is_muted = False
         self._was_speech = False
+        self.last_speech = None  # az utolsó beszédet tartalmazó keret ideje (válaszidő-méréshez)
     
     def __call__(self, audio_data, input_parameters):
         if self.is_muted:
@@ -31,7 +36,9 @@ class MuteableVAD:
             return False, {}
             
         is_speech, info = self.real_vad(audio_data, input_parameters)
-        
+        if is_speech:
+            self.last_speech = time.monotonic()
+
         # State change detection for visual feedback
         if is_speech and not self._was_speech:
             get_logger('asr_node').info("Voice detected! Continuous recording started...")
@@ -44,6 +51,18 @@ class MuteableVAD:
     def reset(self):
         self._was_speech = False
         self.real_vad.reset()
+
+# A RAI OpenAIWhisper 32 bites lebegőpontos WAV-ot küld, pedig a mikrofon 16 bites: ez kétszer akkora
+# feltöltés, plusz információ nélkül. Itt a 16 bites mintákat változatlanul küldjük.
+class Int16Whisper(OpenAIWhisper):
+    def transcribe(self, data):
+        with io.BytesIO() as wav:
+            wavfile.write(wav, self.sample_rate, data.astype(np.int16, copy=False))
+            wav.seek(0)
+            wav.name = "speech.wav"
+            response = self.model(file=wav, language=self.language)
+        get_logger('asr_node').info(f"Transcript: {response.text}")
+        return response.text
 
 TURN_TIMEOUT = 30.0  # mp: ha a felvétel lezárulta után ennyi ideig nem jön válasz, a mikrofon visszakapcsol
 
@@ -72,16 +91,20 @@ class MuteListenerNode(Node):
 
     def on_voice_command(self, msg):
         if msg.data == "stop":  # vége a felvételnek, indul az átírás
+            mark("speech_end", t=self.muteable_vad.last_speech)
+            mark("grace_end")
             self.set_turn_closed(True)
 
     def on_question(self, msg):
+        mark("transcript", chars=len(msg.text.strip()))
         if not msg.text.strip():  # üres átírás (zaj volt): nem lesz válasz
             self.set_turn_closed(False)
 
     def on_speaking(self, msg):
         self.speaking = msg.data
         if not msg.data:  # a robot befejezte a beszédet (vagy üres volt a válasz)
-            self.turn_closed = False
+            self.set_turn_closed(False)  # az időzítőt is leállítja
+            return
         self.update()
 
     def on_robot_state(self, msg):
@@ -133,7 +156,7 @@ def main():
     model_name = asr_cfg.get("model_name", "whisper-large-v3")
     language = asr_cfg.get("language", "hu")
     vad_threshold = asr_cfg.get("vad_threshold", 0.4)
-    grace_period = asr_cfg.get("grace_period", 1.5)
+    grace_period = asr_cfg.get("grace_period", 1.0)
     device_name = asr_cfg.get("device_name", "default")
 
     mic_config = SoundDeviceConfig(
@@ -150,7 +173,7 @@ def main():
     
     # CLOUD GROQ API (Lightning fast)
     get_logger('asr_node').info(f"Connecting to Groq API ({model_name}, lang={language})...")
-    transcription_model = OpenAIWhisper(model_name=model_name, sample_rate=sample_rate, language=language)
+    transcription_model = Int16Whisper(model_name=model_name, sample_rate=sample_rate, language=language)
     
     vad_model = SileroVAD(sample_rate, vad_threshold)
     

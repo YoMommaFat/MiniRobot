@@ -38,3 +38,16 @@ A részletes műszaki leírások és útmutatók a [`MiniRobotAI/documentation/`
    * ROS 2 Embodied AI keretrendszerek összehasonlítása (RAI, ROSA, ROS-LLM, ROSGPT, TCC-IRoNL), Ekman alapérzelmek vs. HRI kognitív állapotok, valamint a VLSB (*Vision-Language-Social Behavior*) kutatási keretrendszer.
 4. **[`04_daily_run_guide.md`](MiniRobotAI/documentation/04_daily_run_guide.md) – Napi Indítási és Használati Útmutató**
    * A 6 alappillér manuális indítása, illetve az egyparancsos `start_tmux.sh` háttérfolyamat-kezelés és kiosk kijelző indítása.
+
+---
+
+## Teendők
+
+* **Halk háttérbeszéd és Whisper-hallucinációk** („Köszönöm, hogy megnézted”, „namaste”): hangerő-kapu a `MuteableVAD`-ban (a Silero csak a beszédszerűséget nézi, a hangerőt nem) és bizonyosság-szűrő a Groq `verbose_json` válaszának szakaszértékeivel (`no_speech_prob`, `avg_logprob`, `compression_ratio`). A küszöbökhöz előbb naplózni kell a hangerőt és a három értéket valódi kérdéseknél és háttérzajnál.
+* **Válaszidő:** a `latency_log` mérés kiértékelése, utána a leglassabb lépés gyorsítása (Gemini gondolkodási szintje vagy `flash-lite`, a Piper első mondata, korai leiratozás).
+* **Emléktömörítés:** a beszélgetés-előzmény rövidítése (gyorsabb és olcsóbb Gemini-kérés).
+* **Odometria:** az `arduino_bridge.py` `process_odometry` függvénye üres, az `/odom` topik nincs megírva.
+* **Szenzorok:** az első szakadékérzékelők 0-t mérnek (táp vagy bekötés); az ütközésérzékelő aktív szintjét (0 = lenyomva?) ellenőrizni.
+* **Vészleállítás:** a műszerfal gombját a firmware `pdn` parancsára kötni (most csak egy felugró ablak).
+* **Érintő kalibrálása:** grafikus kalibráló oldal a kijelzőhöz.
+* **Saját szerver (később):** helyi Whisper és Gemma 4 egy 4080-as vagy DGX Spark gépen.

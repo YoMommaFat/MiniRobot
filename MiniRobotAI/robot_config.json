@@ -17,7 +17,7 @@
     "vad_threshold": 0.5,
 
     "_grace_period_info": "Másodpercben megadott csend-várakozás a beszéd végén, mielőtt a mondatot lezártnak tekinti és elküldi leiratozásra.",
-    "grace_period": 1.5,
+    "grace_period": 1.0,
 
     "_device_name_info": "Bemeneti mikrofon hangeszköz neve a rendszerben ('default' = alapértelmezett rendszer-mikrofon).",
     "device_name": "default"
@@ -42,7 +42,14 @@
     "_ws_host_info": "A WebSocket szerver figyelési címe ('0.0.0.0' = a helyi hálózat minden gépéről elérhető, '127.0.0.1' = csak helyben).",
     "ws_host": "0.0.0.0",
 
-    "_ws_port_info": "A WebSocket szerver TCP portja, amelyre a web_ui/app.js csatlakozik az érzelmek és a szájmozgás fogadásához.",
+    "_ws_port_info": "A WebSocket szerver TCP portja, amelyre a web_ui/face.js csatlakozik az érzelmek és a szájmozgás fogadásához.",
     "ws_port": 8765
+  },
+
+  "debug": {
+    "_szekcio": "Hibakeresés és mérés.",
+
+    "_latency_log_info": "Ha true, a válaszidő lépéseit (beszéd vége, leirat, Gemini, Piper, első hang) a ~/minirobot_latency.log fájlba írja. Az asr_node, az agent és a tts_node indításkor olvassa.",
+    "latency_log": false
   }
 }
