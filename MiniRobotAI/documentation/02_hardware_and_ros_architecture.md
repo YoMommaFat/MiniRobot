@@ -45,7 +45,7 @@ A LED-szalag frissítése (`strip.show()`) a mikrovezérlőn rövid időre letil
 A [`web_ui/`](../web_ui/) mappában található böngészős felület ([`index.html`](../web_ui/index.html), [`app.js`](../web_ui/app.js), [`style.css`](../web_ui/style.css)) egyszerre két WebSocket szerverhez csatlakozik:
 
 1. **Arc és Beszédszinkron (`ws://<robot_ip>:8765` – [`face_node.py`](../face_node.py)):**
-   * A `/cmd_face` topikra érkező érzelmeket (`READY`, `THINKING`, `SUCCESS`, `CONFUSED` stb.) és a `/robot_speaking` beszédállapotot továbbítja a böngészőnek, amely valós időben animálja a robot szemeit és száját.
+   * A `/cmd_face` topikra érkező érzelmeket (`READY`, `THINKING`, `SUCCESS`, `CONFUSED` stb.) és a `/robot_mouth` beszédjelet továbbítja a böngészőnek, amely valós időben animálja a robot szemeit és száját.
    * Elküldi a robot aktuális állapotát (4. fejezet) és a felhasználó átírt kérdését, amely a kijelző alján jelenik meg.
    * Fogadja az Ébredj gomb megnyomását.
 2. **Hardveres Műszerfal és Távirányítás (`ws://<robot_ip>:9090` – `rosbridge_websocket`):**
@@ -61,14 +61,16 @@ A robot éppen aktuális állapota az arc fölött felirattal jelenik meg. Az á
 | Állapot | Felirat | Mikor kezdődik | Kiváltó jel |
 | :--- | :--- | :--- | :--- |
 | `BOOTING` | Ébredezek | indításkor, és ha a böngésző elveszti a kapcsolatot | – |
-| `LISTENING` | Figyelek | ha az ASR, az agent és a TTS is felállt; a beszéd végén; ha az átírás üres | csomópontok megjelenése, `/robot_speaking` = false, üres `/from_human` |
+| `LISTENING` | Figyelek | ha az ASR, az agent és a TTS is felállt; a beszéd végén; ha az átírás üres | csomópontok megjelenése, `/robot_mouth` = false, üres `/from_human` |
 | `HEARING` | Hallgatlak | az ASR beszédet érzékel | `/voice_commands` = `pause` |
 | `TRANSCRIBING` | Leírom | vége a felvételnek, indul az átírás | `/voice_commands` = `stop` |
 | `THINKING` | Gondolkodom | a kérdés a Geminihez megy | nem üres `/from_human` |
-| `SPEAKING` | Beszélek | megszólal az első hang | `/robot_speaking` = true |
+| `SPEAKING` | Beszélek | megszólal az első hang | `/robot_mouth` = true |
 | `ERROR` | Gondom van | a Gemini nem válaszol; a hibaüzenet végéig tart | `/robot_state` = `ERROR` (agent) |
 | `SLEEPING` | Alszom | a felhasználó kérésére a Gemini meghívja a `go_to_sleep` eszközt | `/robot_state` = `SLEEPING` (agent) |
 
 A `/voice_commands` jeleit a RAI beszédfelismerő ügynöke küldi. Az `/robot_state` (`std_msgs/msg/String`) a kifejezett állapotjelek topikja: az agent küldi az `ERROR` és a `SLEEPING` jelet, a `face_node` pedig az `AWAKE` jelet, amikor valaki megnyomja a kijelzőn az Ébredj gombot.
+
+A TTS két jelet küld. A `/robot_speaking` a mikrofont némítja: már a hang előállítása előtt bekapcsol, és csak az utolsó hang után 0,3 másodperccel kapcsol ki, így a robot nem hallja vissza magát. A `/robot_mouth` a száj mozgását és a „Beszélek” feliratot indítja, akkor, amikor az első hang ténylegesen megszólal.
 
 Alvás közben a mikrofon néma: az [`asr_node.py`](../asr_node.py) akkor engedi a hangérzékelést, ha a robot nem beszél és nem alszik. Az arc kék, csukott szemű, alatta az Ébredj gomb látszik. Az `AWAKE` jelre a mikrofon visszakapcsol, és az állapot `LISTENING` lesz. Ébredéskor (`BOOTING`) az arc szívszemes, figyeléskor (`LISTENING`) alaparcra vált, így a válasz érzelme nem marad az arcon.

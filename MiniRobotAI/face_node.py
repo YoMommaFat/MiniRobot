@@ -38,7 +38,7 @@ class WebFaceNode(Node):
         self.loop = None
 
         self.create_subscription(String, "/cmd_face", self.on_emotion, 10)
-        self.create_subscription(Bool, "/robot_speaking", self.on_speaking, 10)
+        self.create_subscription(Bool, "/robot_mouth", self.on_mouth, 10)
         self.create_subscription(String, "/voice_commands", self.on_voice_command, 10)
         self.create_subscription(HRIMessage, "/from_human", self.on_question, 10)
         self.create_subscription(String, "/robot_state", self.on_robot_state, 10)
@@ -59,7 +59,7 @@ class WebFaceNode(Node):
 
     def check_ready(self):
         """Ébredezek -> Figyelek, ha az ASR, az agent és a TTS is felállt."""
-        asr_ready = self.count_publishers("/voice_commands") >= 1     # az ASR már kapja a mikrofon hangját
+        asr_ready = self.count_subscribers("/robot_speaking") >= 1    # csak az ASR iratkozik fel rá
         agent_ready = self.count_subscribers("/from_human") >= 2      # az agent és ez a node
         tts_ready = self.count_subscribers("/to_human") >= 1          # a TTS betöltötte a hangmodellt
         if asr_ready and agent_ready and tts_ready:
@@ -84,7 +84,7 @@ class WebFaceNode(Node):
         self.broadcast({"type": "user_text", "value": text})
         self.set_state("THINKING")
 
-    def on_speaking(self, msg: Bool):
+    def on_mouth(self, msg: Bool):
         self.broadcast({"type": "speaking", "value": msg.data})
         if self.sleeping:
             if not msg.data:  # az elköszönés végén újra küldjük, hogy az arc alvó legyen

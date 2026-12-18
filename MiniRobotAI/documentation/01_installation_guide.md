@@ -318,15 +318,29 @@ Két monitornál a GNOME nem tudja, melyikhez tartozik az érintő, ezt meg kell
 ```bash
 gdbus call --session --dest org.gnome.Mutter.DisplayConfig --object-path /org/gnome/Mutter/DisplayConfig --method org.gnome.Mutter.DisplayConfig.GetCurrentState | grep -o "('HDMI-[0-9]', '[^']*', '[^']*', '[^']*')"
 ```
-A MiniRoboton a robot kijelzője `('HDMI-1', 'MPI', 'MPI5008', 'B3432845')`. Az érintő (azonosítója `0000:1ea6`) hozzárendelése ehhez:
+A `HDMI-1` sor a robot kijelzője. Az érintő (azonosítója `0000:1ea6`) hozzárendelése, a sor három utolsó értékével:
 ```bash
-gsettings set org.gnome.desktop.peripherals.touchscreen:/org/gnome/desktop/peripherals/touchscreens/0000:1ea6/ output "['MPI', 'MPI5008', 'B3432845']"
+gsettings set org.gnome.desktop.peripherals.touchscreen:/org/gnome/desktop/peripherals/touchscreens/0000:1ea6/ output "['<gyártó>', '<típus>', '<sorozatszám>']"
 ```
 Ellenőrzés: a válasz a robot kijelzőjének helye és mérete, pl. `((1920, 0, 480, 800),)`.
 ```bash
 gdbus call --session --dest org.gnome.Mutter.InputMapping --object-path /org/gnome/Mutter/InputMapping --method org.gnome.Mutter.InputMapping.GetDeviceMapping /dev/input/event5
 ```
 Kijelzőcsere után a beállítást az új kijelző azonosítóival meg kell ismételni. Az elforgatást (8.3) a GNOME az érintésre is alkalmazza.
+
+### 8.6 Felcserélt érintéstengelyek
+Ha az érintés a bal felső és a jobb alsó sarokban jó, máshol viszont az átlóra tükrözve jelenik meg, az érintés tengelyei fel vannak cserélve. Ezt a libinput javítja, még a GNOME elforgatása előtt:
+```bash
+echo 'ENV{ID_INPUT_TOUCHSCREEN}=="1", ENV{LIBINPUT_CALIBRATION_MATRIX}="0 -1 1 -1 0 1"' | sudo tee /etc/udev/rules.d/99-touchscreen.rules
+sudo reboot
+```
+Ellenőrzés: a `sudo libinput list-devices | grep -A14 ADS7846 | grep Calibration` a fenti számokat mutatja. Ha a tengelyek rendben vannak, a szabály nem kell (`sudo rm /etc/udev/rules.d/99-touchscreen.rules`).
+
+### 8.7 Kipróbált kijelzők
+| Azonosító (gyártó, típus, sorozatszám) | Tengelycsere (8.6) |
+| :--- | :--- |
+| `DWE`, `HDMI`, `0` | kell |
+| `MPI`, `MPI5008`, `B3432845` | nem kell |
 
 ---
 
@@ -423,3 +437,41 @@ A mikrovezérlő `USART2` portja a Raspberry Pi **GPIO 14 (TXD)** és **GPIO 15 
    ```bash
    timeout 3 cat /dev/ttyAMA0
    ```
+
+---
+
+## 11. Asztali ikonok (Start, Stop, Update)
+
+Három ikon a robot indításához, leállításához és a kód frissítéséhez. Másold be egyben:
+```bash
+mkdir -p ~/.local/share/applications
+cat > ~/minirobot-update.sh <<'EOF'
+cd ~/MiniRobot && git checkout -- . && git pull
+read -p "Press Enter to close..."
+EOF
+cat > ~/.local/share/applications/minirobot-start.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=MiniRobot Start
+Exec=bash /home/robot/minirobot/start_tmux.sh
+Icon=media-playback-start
+Terminal=true
+EOF
+cat > ~/.local/share/applications/minirobot-stop.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=MiniRobot Stop
+Exec=sh -c "tmux kill-session -t minirobot; pkill -f minirobot-face"
+Icon=media-playback-stop
+Terminal=false
+EOF
+cat > ~/.local/share/applications/minirobot-update.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=MiniRobot Update
+Exec=bash /home/robot/minirobot-update.sh
+Icon=media-record
+Terminal=true
+EOF
+```
+Kitűzés a bal oldali sávra: **Show Apps**, keresés: `MiniRobot`, az ikonon jobb gomb, **Pin to Dash**. Frissítés után a robotot a **Stop**, majd a **Start** ikonnal kell újraindítani.

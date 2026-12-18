@@ -1,7 +1,10 @@
 """MiniRobot száj: szöveg a /to_human topikon -> Piper (a memóriában) -> aplay.
 
-A mikrofont a /robot_speaking jellel a válasz első hangjától az utolsó hang elhangzásáig némítja:
-egy válasz alatt egyetlen aplay fut, és csak a válasz vége (seq_end) után zárjuk le, amikor kijátszotta a hangot.
+Két jelet küld:
+- /robot_speaking: a mikrofon némítása. Már a hang előállítása előtt bekapcsol, és csak az utolsó hang után
+  (TAIL_SECONDS utócsengéssel) kapcsol ki, így a robot nem hallja vissza magát.
+- /robot_mouth: a száj mozgása és a "Beszélek" felirat. Akkor indul, amikor az első hang ténylegesen megszólal.
+Egy válasz alatt egyetlen aplay fut, és csak a válasz vége (seq_end) után zárjuk le, amikor kijátszotta a hangot.
 """
 
 import json
@@ -43,6 +46,7 @@ class TTSNode(Node):
         self.voice = PiperVoice.load(os.path.join(BASE_DIR, model))
 
         self.speaking_pub = self.create_publisher(Bool, "/robot_speaking", 10)
+        self.mouth_pub = self.create_publisher(Bool, "/robot_mouth", 10)
         self.face_pub = self.create_publisher(String, "/cmd_face", 10)
         self.create_subscription(HRIMessage, "/to_human", self.on_text, 10)
 
@@ -94,20 +98,21 @@ class TTSNode(Node):
                     self.finish(aplay)
                     aplay = None
                 else:
-                    self.set_speaking(False)  # üres válasz: az arc ne ragadjon gondolkodáson
+                    self.set_mouth(False)  # üres válasz: az arc ne ragadjon gondolkodáson
                 continue
 
             first = aplay is None
             if first:
+                self.set_speaking(True)  # mikrofon némítása, még a hang előtt
                 aplay = self.start_aplay()
             try:
                 for chunk in self.voice.synthesize(item):
                     aplay.stdin.write(chunk.audio_int16_bytes)
                 aplay.stdin.flush()
                 if first:
-                    # A "beszélek" jel csak akkor megy ki, amikor az első mondat hangja már az aplay-nél van
+                    # A száj csak akkor indul, amikor az első mondat hangja már az aplay-nél van
                     # (a szintézis a Pi-n 1-2 mp is lehet), és még a hangkimenet pufferének idejét is kivárja.
-                    self.speak_timer = threading.Timer(self.speaking_delay, self.set_speaking, args=(True,))
+                    self.speak_timer = threading.Timer(self.speaking_delay, self.set_mouth, args=(True,))
                     self.speak_timer.start()
             except (BrokenPipeError, OSError) as e:
                 self.get_logger().error(f"aplay stopped: {e}")
@@ -127,9 +132,10 @@ class TTSNode(Node):
         except (BrokenPipeError, OSError):
             pass
         if self.speak_timer is not None:
-            self.speak_timer.join()  # a "beszélek" jel mindenképp kimenjen a "kész" előtt
+            self.speak_timer.join()  # a száj indulása mindenképp a leállása előtt menjen ki
             self.speak_timer = None
         aplay.wait()
+        self.set_mouth(False)
         time.sleep(TAIL_SECONDS)
         self.set_speaking(False)
 
@@ -137,6 +143,11 @@ class TTSNode(Node):
         msg = Bool()
         msg.data = speaking
         self.speaking_pub.publish(msg)
+
+    def set_mouth(self, moving: bool):
+        msg = Bool()
+        msg.data = moving
+        self.mouth_pub.publish(msg)
 
     def publish_face(self, emotion: str):
         msg = String()
