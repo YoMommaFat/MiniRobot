@@ -1,0 +1,192 @@
+// MiniRobot mérnöki műszerfal és érzelemteszt-panel.
+// A műszerfal a rosbridge-en (ws://<robot>:9090) keresztül olvassa a szenzorokat és küld parancsokat.
+// Az arc (face.js) ettől független; innen csak a followVisor() hívódik a panelváltáskor.
+
+let debugActive = false;
+let emotionsActive = false;
+let rosbridge = null;
+let rosTopics = {};     // a rosbridge-kapcsolathoz tartozó topikok; új kapcsolatnál újak kellenek
+let joyManager = null;
+
+const CLIFF_THR = 32;                   // a firmware CLIFF_THR értéke: ez alatt szakadék van
+const CURRENT_FACTOR = 2.56 / 1023.0;   // ADC lépés -> amper (2,56 V referencia, 10 bit, 1 A = 1 V)
+const BATT_MIN = 6.6, BATT_MAX = 8.4;   // 2 cellás Li-ion akku, V
+const MAX_SPEED = 0.35;                 // joystick: m/s
+const MAX_TURN = 1.0;                   // joystick: rad/s
+
+// --- PANELEK (🎭 és ⚙️) ---
+
+function toggleEmotions() {
+    emotionsActive = !emotionsActive;
+    if (emotionsActive && debugActive) toggleDebug();  // egyszerre csak egy panel lehet nyitva
+    document.getElementById('controls').style.display = emotionsActive ? 'flex' : 'none';
+    document.body.classList.toggle('emotions-active', emotionsActive);
+}
+
+function toggleDebug() {
+    debugActive = !debugActive;
+    if (debugActive && emotionsActive) toggleEmotions();
+    document.body.classList.toggle('debug-active', debugActive);
+    if (debugActive) initRosBridge();
+    followVisor();
+}
+
+// --- ROSBRIDGE ---
+
+function initRosBridge() {
+    setupJoystick();  // a joystick kapcsolat nélkül is látszik, csak nem küld
+    if (rosbridge) return;
+
+    // file:/// megnyitáskor a hostname üres; ilyenkor a saját gépet próbáljuk
+    const host = window.location.hostname || 'localhost';
+    try {
+        rosbridge = new ROSLIB.Ros({ url: 'ws://' + host + ':9090' });
+    } catch (e) {
+        console.error("Cannot create rosbridge connection:", e);
+        rosbridge = null;
+        return;
+    }
+    rosbridge.on('connection', () => {
+        console.log('Connected to rosbridge.');
+        setupRosSubscribers();
+    });
+    rosbridge.on('error', (error) => console.warn('rosbridge_server not running?', error));
+    rosbridge.on('close', () => {
+        rosbridge = null;
+        rosTopics = {};
+    });
+}
+
+function rosConnected() {
+    return rosbridge !== null && rosbridge.isConnected;
+}
+
+function rosTopic(name, messageType) {
+    if (!rosTopics[name]) {
+        rosTopics[name] = new ROSLIB.Topic({ ros: rosbridge, name: name, messageType: messageType });
+    }
+    return rosTopics[name];
+}
+
+// --- SZENZOROK ---
+
+function setupRosSubscribers() {
+    rosTopic('/battery_state', 'sensor_msgs/BatteryState').subscribe(showBattery);
+    rosTopic('/arduino_sensors', 'std_msgs/String').subscribe((msg) => {
+        try {
+            showSensor(JSON.parse(msg.data));
+        } catch (e) {
+            console.warn("Invalid sensor JSON:", e);
+        }
+    });
+}
+
+function showBattery(msg) {
+    const v = msg.voltage;
+    document.getElementById('batt-val').innerText = v.toFixed(1) + ' V';
+    let percent, hue;
+    if (v < BATT_MIN) {
+        percent = 5; hue = 0;        // lemerült: rövid piros csík
+    } else if (v > BATT_MAX) {
+        percent = 100; hue = 0;      // túltöltés: piros
+    } else {
+        percent = (v - BATT_MIN) / (BATT_MAX - BATT_MIN) * 100;
+        hue = percent * 1.2;         // 0% piros (0) ... 50% sárga (60) ... 100% zöld (120)
+    }
+    const bar = document.getElementById('battery-fill');
+    bar.style.width = percent + '%';
+    bar.style.backgroundColor = `hsl(${hue}, 100%, 50%)`;
+}
+
+function showSensor(data) {
+    const v = data.val;
+    if (data.type === 'cliff') {  // [CFL, CFM, CFR, CRL, CRM, CRR]
+        ['cfl', 'cfm', 'cfr', 'crl', 'crm', 'crr'].forEach((id, i) => {
+            document.getElementById('sens-' + id).classList.toggle('active', v[i] < CLIFF_THR);
+        });
+    } else if (data.type === 'bump') {  // [BPL, BPR]; 0 = lenyomva (feltételezés, a hardveren ellenőrizendő)
+        document.getElementById('sens-bpl').classList.toggle('active', v[0] === 0);
+        document.getElementById('sens-bpr').classList.toggle('active', v[1] === 0);
+    } else if (data.type === 'pwr') {  // [U_BAT, RS_OP, I_ARD, I_RPI, ML_VP, MR_VP]
+        document.getElementById('cur-ard').innerText = (v[2] * CURRENT_FACTOR).toFixed(2) + ' A';
+        document.getElementById('cur-rpi').innerText = (v[3] * CURRENT_FACTOR).toFixed(2) + ' A';
+    } else if (data.type === 'enc') {  // [bal, jobb] kerékjeladó-számláló
+        document.getElementById('enc-l').innerText = v[0];
+        document.getElementById('enc-r').innerText = v[1];
+    }
+}
+
+// --- JOYSTICK (/cmd_vel) ---
+
+function setupJoystick() {
+    if (joyManager) {
+        joyManager.destroy();
+        joyManager = null;
+    }
+    // A műszerfal kinyílása (CSS-átmenet) után rajzoljuk, hogy a nipple.js a végleges méretekkel számoljon
+    setTimeout(() => {
+        const zone = document.getElementById('joystick-zone');
+        joyManager = nipplejs.create({
+            zone: zone, mode: 'static', position: { left: '50%', top: '50%' }, color: '#0f0', size: 100
+        });
+        joyManager.on('move', (evt, data) => {
+            const force = data.distance / 50;
+            sendTwist(Math.sin(data.angle.radian) * force * MAX_SPEED,
+                      -Math.cos(data.angle.radian) * force * MAX_TURN);
+        });
+        joyManager.on('end', () => sendTwist(0, 0));
+    }, 550);
+}
+
+function sendTwist(linear, angular) {
+    if (!rosConnected()) return;
+    rosTopic('/cmd_vel', 'geometry_msgs/Twist').publish(new ROSLIB.Message({
+        linear: { x: linear, y: 0.0, z: 0.0 },
+        angular: { x: 0.0, y: 0.0, z: angular }
+    }));
+}
+
+// --- RGB LED-ek (a csúszka húzás közben legfeljebb 10-szer küld másodpercenként) ---
+
+const LED_INTERVAL_MS = 100;
+const ledState = { left: { last: 0, timer: null }, right: { last: 0, timer: null } };
+
+function sendLed(side, hex) {
+    if (!rosConnected()) return;
+    const n = parseInt(hex.slice(1), 16);
+    rosTopic('/led_' + side, 'std_msgs/ColorRGBA').publish(new ROSLIB.Message({
+        r: ((n >> 16) & 255) / 255, g: ((n >> 8) & 255) / 255, b: (n & 255) / 255, a: 1.0
+    }));
+}
+
+function ledPicked(side, hex) {
+    const st = ledState[side];
+    clearTimeout(st.timer);
+    const wait = st.last + LED_INTERVAL_MS - Date.now();
+    if (wait <= 0) {
+        st.last = Date.now();
+        sendLed(side, hex);
+    } else {
+        st.timer = setTimeout(() => { st.last = Date.now(); sendLed(side, hex); }, wait);  // az utolsó szín mindig kimegy
+    }
+}
+
+// Színárnyalat (0..359) -> telített szín #rrggbb alakban
+function hueToHex(h) {
+    const f = n => {
+        const k = (n + h / 60) % 6;
+        return Math.round(255 * (1 - Math.max(0, Math.min(k, 4 - k, 1))));
+    };
+    return '#' + [f(5), f(3), f(1)].map(v => v.toString(16).padStart(2, '0')).join('');
+}
+
+function ledPreset(hex) {
+    sendLed('left', hex);
+    sendLed('right', hex);
+}
+
+// --- VÉSZLEÁLLÍTÁS (még nincs ROS-topikra kötve; a firmware "pdn" parancsára köthető) ---
+
+function sendPanic() {
+    alert("VÉSZLEÁLLÍTÁS: még nincs a robotra kötve.");
+}

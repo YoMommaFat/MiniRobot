@@ -2,6 +2,7 @@
 
 import json
 import os
+import queue
 import random
 import threading
 
@@ -89,11 +90,9 @@ class MiniRobotAgent(BaseAgent):
         self.node.create_subscription(String, "/robot_state", self.on_robot_state, 10)
         threading.Thread(target=rclpy.spin, args=(self.node,), daemon=True).start()
 
-        # A RAI a bejövő üzeneteket több szálon adja át. Mi csak a legfrissebb kérdést tesszük el,
-        # és egyetlen saját szál válaszol sorban; a válaszadás közben érkezett régebbi kérdések elvesznek.
-        self._pending = None
-        self._lock = threading.Lock()
-        self._wakeup = threading.Event()
+        # A RAI a bejövő üzeneteket több szálon adja át, ezért egy sorba tesszük őket,
+        # és egyetlen saját szál válaszol rájuk sorban. (Váltott beszédnél egyszerre csak egy kérdés jön.)
+        self._questions = queue.Queue()
         threading.Thread(target=self._worker_loop, daemon=True).start()
 
         self.hri_connector.register_callback("/from_human", self.on_question)
@@ -105,22 +104,12 @@ class MiniRobotAgent(BaseAgent):
             self._publish_tts("", seq_end=True)
 
     def on_question(self, message: ROS2HRIMessage):
-        if not (message.text or "").strip():
-            return  # a Whisper nem talált beszédet
-        with self._lock:
-            if self._pending is not None:
-                self.log.info(f"Skipped (newer question arrived): {self._pending.text.strip()}")
-            self._pending = message
-        self._wakeup.set()
+        if (message.text or "").strip():  # üres: a Whisper nem talált beszédet
+            self._questions.put(message)
 
     def _worker_loop(self):
         while True:
-            self._wakeup.wait()
-            with self._lock:
-                message, self._pending = self._pending, None
-                self._wakeup.clear()
-            if message is not None:
-                self._answer(message)
+            self._answer(self._questions.get())
 
     def _answer(self, message: ROS2HRIMessage):
         self.log.info(f"USER: {message.text.strip()}")

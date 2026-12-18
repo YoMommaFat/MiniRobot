@@ -36,20 +36,20 @@ A LED-szalag frissítése (`strip.show()`) a mikrovezérlőn rövid időre letil
 | `"bump"` | `[BM_L, BM_R]` | `/arduino_sensors` | `std_msgs/msg/String` (JSON) | Web UI ütközésjelző ikonok és diagnosztika. |
 | `"cliff"` | `[6× infra érték]` | `/arduino_sensors` | `std_msgs/msg/String` (JSON) | Web UI szakadékjelzők és diagnosztika. |
 | `"dist"` | `[4× távolság érték]` | `/arduino_sensors` | `std_msgs/msg/String` (JSON) | Web UI távolságmérő sávok. |
-| `"enc"` | `[encL, encR]` | `/odom` | `nav_msgs/msg/Odometry` | Odometria számítás (X, Y pozíció és Theta orientáció). |
+| `"enc"` | `[encL, encR]` | `/arduino_sensors` | `std_msgs/msg/String` (JSON) | Web UI kerékjeladó-számlálók (`L`, `R`). Az `/odom` odometria még nincs megírva. |
 
 ---
 
 ## 3. Webes Kezelőfelület (`web_ui`) Kétcsatornás WebSocket Architektúrája
 
-A [`web_ui/`](../web_ui/) mappában található böngészős felület ([`index.html`](../web_ui/index.html), [`app.js`](../web_ui/app.js), [`style.css`](../web_ui/style.css)) egyszerre két WebSocket szerverhez csatlakozik:
+A [`web_ui/`](../web_ui/) mappában található böngészős felület ([`index.html`](../web_ui/index.html), [`style.css`](../web_ui/style.css), az arcot vezérlő [`face.js`](../web_ui/face.js) és a műszerfalat vezérlő [`dashboard.js`](../web_ui/dashboard.js); a nipple.js és roslib.js könyvtárak helyben, a [`lib/`](../web_ui/lib/) mappában vannak, így internet nélkül is működik) egyszerre két WebSocket szerverhez csatlakozik:
 
 1. **Arc és Beszédszinkron (`ws://<robot_ip>:8765` – [`face_node.py`](../face_node.py)):**
    * A `/cmd_face` topikra érkező érzelmeket (`READY`, `THINKING`, `SUCCESS`, `CONFUSED` stb.) és a `/robot_mouth` beszédjelet továbbítja a böngészőnek, amely valós időben animálja a robot szemeit és száját.
    * Elküldi a robot aktuális állapotát (4. fejezet) és a felhasználó átírt kérdését, amely a kijelző alján jelenik meg.
    * Fogadja az Ébredj gomb megnyomását.
 2. **Hardveres Műszerfal és Távirányítás (`ws://<robot_ip>:9090` – `rosbridge_websocket`):**
-   * Feliratkozik az `/arduino_sensors`, `/battery_state` és `/odom` topikokra a szenzorok, az akkumulátor állapotjelző csík és a kerékjeladók kijelzéséhez.
+   * Feliratkozik az `/arduino_sensors` és `/battery_state` topikokra a szenzorok, a kerékjeladók és az akkumulátor állapotjelző csík kijelzéséhez.
    * Mozgásparancsokat publikál a `/cmd_vel` topikra a virtuális joystick használatakor, és színt a `/led_left`, `/led_right` topikokra a LED-vezérlőkkel.
 
 ---
@@ -61,16 +61,23 @@ A robot éppen aktuális állapota az arc fölött felirattal jelenik meg. Az á
 | Állapot | Felirat | Mikor kezdődik | Kiváltó jel |
 | :--- | :--- | :--- | :--- |
 | `BOOTING` | Ébredezek | indításkor, és ha a böngésző elveszti a kapcsolatot | – |
-| `LISTENING` | Figyelek | ha az ASR, az agent és a TTS is felállt; a beszéd végén; ha az átírás üres | csomópontok megjelenése, `/robot_mouth` = false, üres `/from_human` |
+| `LISTENING` | Figyelek | a mikrofon kinyílik (indulás után akkor, ha az ASR, az agent és a TTS is felállt) | `/mic_open` = true |
 | `HEARING` | Hallgatlak | az ASR beszédet érzékel | `/voice_commands` = `pause` |
 | `TRANSCRIBING` | Leírom | vége a felvételnek, indul az átírás | `/voice_commands` = `stop` |
 | `THINKING` | Gondolkodom | a kérdés a Geminihez megy | nem üres `/from_human` |
 | `SPEAKING` | Beszélek | megszólal az első hang | `/robot_mouth` = true |
+| `IDLE` | (üres) | a robot befejezte a beszédet, a mikrofon még néma | `/robot_mouth` = false |
 | `ERROR` | Gondom van | a Gemini nem válaszol; a hibaüzenet végéig tart | `/robot_state` = `ERROR` (agent) |
 | `SLEEPING` | Alszom | a felhasználó kérésére a Gemini meghívja a `go_to_sleep` eszközt | `/robot_state` = `SLEEPING` (agent) |
 
 A `/voice_commands` jeleit a RAI beszédfelismerő ügynöke küldi. Az `/robot_state` (`std_msgs/msg/String`) a kifejezett állapotjelek topikja: az agent küldi az `ERROR` és a `SLEEPING` jelet, a `face_node` pedig az `AWAKE` jelet, amikor valaki megnyomja a kijelzőn az Ébredj gombot.
 
-A TTS két jelet küld. A `/robot_speaking` a mikrofont némítja: már a hang előállítása előtt bekapcsol, és csak az utolsó hang után 0,3 másodperccel kapcsol ki, így a robot nem hallja vissza magát. A `/robot_mouth` a száj mozgását és a „Beszélek” feliratot indítja, akkor, amikor az első hang ténylegesen megszólal.
+A robot váltott beszéddel működik: amíg a kérdésen dolgozik és válaszol, nem figyel. Az [`asr_node.py`](../asr_node.py) a mikrofont (a hangérzékelést) akkor némítja, ha az alábbiak közül legalább egy igaz:
 
-Alvás közben a mikrofon néma: az [`asr_node.py`](../asr_node.py) akkor engedi a hangérzékelést, ha a robot nem beszél és nem alszik. Az arc kék, csukott szemű, alatta az Ébredj gomb látszik. Az `AWAKE` jelre a mikrofon visszakapcsol, és az állapot `LISTENING` lesz. Ébredéskor (`BOOTING`) az arc szívszemes, figyeléskor (`LISTENING`) alaparcra vált, így a válasz érzelme nem marad az arcon.
+* **A felvétel lezárult:** a RAI `stop` jelétől. Visszakapcsol, ha a robot befejezte a beszédet (`/robot_speaking` = false), ha az átírás üres (üres `/from_human`), vagy 30 másodperc után biztonsági időkorlátként.
+* **A robot beszél:** a TTS `/robot_speaking` jele már a hang előállítása előtt bekapcsol, és csak az utolsó hang után 0,5 másodperccel kapcsol ki. Ez hosszabb az ASR 0,4 másodperces előpufferénél, így a következő felvételbe nem kerül a robot hangja.
+* **A robot alszik:** a `SLEEPING` jeltől az `AWAKE` jelig.
+
+A mikrofon állapotát az ASR a `/mic_open` topikon teszi közzé (a később induló csomópontok is megkapják az utolsó értéket). A „Figyelek” felirat kizárólag ebből jön, így pontosan akkor jelenik meg, amikor a robot ténylegesen figyel. A `/robot_mouth` a száj mozgását és a „Beszélek” feliratot indítja, akkor, amikor az első hang ténylegesen megszólal; a beszéd végén a felirat eltűnik, és a mikrofon kinyílásakor jön a „Figyelek”.
+
+Alvás közben az arc kék, csukott szemű, alatta az Ébredj gomb látszik. Ébredéskor (`BOOTING`) az arc szívszemes, figyeléskor (`LISTENING`) alaparcra vált, így a válasz érzelme nem marad az arcon.

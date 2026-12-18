@@ -37,7 +37,7 @@ body {
     justify-content: center;
 }
 
-/* --- ÁLLAPOTFELIRAT (a kijelző teteje és az arc teteje között középen; a top értékét az app.js állítja) --- */
+/* --- ÁLLAPOTFELIRAT (a kijelző teteje és az arc teteje között középen; a top értékét a face.js állítja) --- */
 .status {
     position: fixed;
     left: 0;
@@ -76,7 +76,7 @@ body.debug-active .transcript,
 body.emotions-active .transcript,
 body.sleeping .transcript { display: none; }
 
-/* --- ÉBREDJ GOMB (csak alvás közben; az arc alja és a kijelző alja között középen, a top értékét az app.js állítja) --- */
+/* --- ÉBREDJ GOMB (csak alvás közben; az arc alja és a kijelző alja között középen, a top értékét a face.js állítja) --- */
 .wake-btn {
     display: none;
     position: fixed;

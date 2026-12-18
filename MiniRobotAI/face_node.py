@@ -16,11 +16,13 @@ import rclpy
 import websockets
 from rai_interfaces.msg import HRIMessage
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import Bool, String
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
-# Állapotok: BOOTING, LISTENING, HEARING, TRANSCRIBING, THINKING, SPEAKING, ERROR, SLEEPING
+# Állapotok: BOOTING, LISTENING, HEARING, TRANSCRIBING, THINKING, SPEAKING, IDLE (üres felirat), ERROR, SLEEPING
+# A LISTENING ("Figyelek") kizárólag a /mic_open jelből jön, így a felirat pontosan a mikrofon állapotát mutatja.
 # (a kiírt szövegek a web_ui/app.js-ben vannak)
 
 
@@ -34,6 +36,7 @@ class WebFaceNode(Node):
 
         self.state = "BOOTING"
         self.sleeping = False
+        self.mic_open = None
         self.ws_clients = set()
         self.loop = None
 
@@ -42,6 +45,8 @@ class WebFaceNode(Node):
         self.create_subscription(String, "/voice_commands", self.on_voice_command, 10)
         self.create_subscription(HRIMessage, "/from_human", self.on_question, 10)
         self.create_subscription(String, "/robot_state", self.on_robot_state, 10)
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.create_subscription(Bool, "/mic_open", self.on_mic_open, latched)
         self.state_pub = self.create_publisher(String, "/robot_state", 10)  # ébresztés a kijelző gombjáról
         self.boot_timer = self.create_timer(1.0, self.check_ready)
 
@@ -59,11 +64,16 @@ class WebFaceNode(Node):
 
     def check_ready(self):
         """Ébredezek -> Figyelek, ha az ASR, az agent és a TTS is felállt."""
-        asr_ready = self.count_subscribers("/robot_speaking") >= 1    # csak az ASR iratkozik fel rá
+        asr_ready = self.mic_open is not None                         # az ASR már közzétette a mikrofon állapotát
         agent_ready = self.count_subscribers("/from_human") >= 2      # az agent és ez a node
         tts_ready = self.count_subscribers("/to_human") >= 1          # a TTS betöltötte a hangmodellt
         if asr_ready and agent_ready and tts_ready:
             self.boot_timer.cancel()
+            self.set_state("LISTENING" if self.mic_open else "IDLE")
+
+    def on_mic_open(self, msg: Bool):
+        self.mic_open = msg.data
+        if msg.data and self.state != "BOOTING" and not self.sleeping:
             self.set_state("LISTENING")
 
     def on_voice_command(self, msg: String):
@@ -78,8 +88,7 @@ class WebFaceNode(Node):
         if self.sleeping:
             return
         text = msg.text.strip()
-        if not text:  # zaj volt, az agent eldobja
-            self.set_state("LISTENING")
+        if not text:  # zaj volt: a "Figyelek" a mikrofon visszakapcsolásakor jön
             return
         self.broadcast({"type": "user_text", "value": text})
         self.set_state("THINKING")
@@ -94,15 +103,14 @@ class WebFaceNode(Node):
             if self.state != "ERROR":   # a hibaüzenet alatt a hiba felirat marad
                 self.set_state("SPEAKING")
         else:
-            self.set_state("LISTENING")
+            self.set_state("IDLE")  # a felirat eltűnik; a "Figyelek" a mikrofon visszakapcsolásakor jön
 
     def on_robot_state(self, msg: String):
         if msg.data == "SLEEPING":
             self.sleeping = True
             self.set_state("SLEEPING")
         elif msg.data == "AWAKE":
-            self.sleeping = False
-            self.set_state("LISTENING")
+            self.sleeping = False  # a "Figyelek" a mikrofon visszakapcsolásakor jön
         else:
             self.set_state(msg.data)
 

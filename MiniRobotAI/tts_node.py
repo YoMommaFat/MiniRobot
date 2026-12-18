@@ -29,7 +29,7 @@ EMOTION_TAG = re.compile(r"\[([A-Z_]+)\]\s*")
 UNFINISHED_TAG = re.compile(r"\[[A-Z_]*$")
 SENTENCE_ENDS = ".!?\n"
 END_OF_ANSWER = None    # jelölő a mondatsorban: a válasz véget ért
-TAIL_SECONDS = 0.3      # utócsengés: ennyit várunk a mikrofon visszakapcsolása előtt
+TAIL_SECONDS = 0.5      # utócsengés: ennyit várunk a mikrofon visszakapcsolása előtt (> az ASR 0,4 mp-es előpuffere)
 ANSWER_TIMEOUT = 15.0   # biztosíték, ha a válasz vége jel elmaradna
 
 
@@ -97,8 +97,9 @@ class TTSNode(Node):
                 if aplay is not None:
                     self.finish(aplay)
                     aplay = None
-                else:
-                    self.set_mouth(False)  # üres válasz: az arc ne ragadjon gondolkodáson
+                else:  # üres válasz: a mikrofon visszakapcsolhat, az arc ne ragadjon gondolkodáson
+                    self.set_mouth(False)
+                    self.set_speaking(False)
                 continue
 
             first = aplay is None

@@ -11,7 +11,7 @@
     <div id="emotion-toggle" onclick="toggleEmotions()" title="Érzelmek Tesztelése">🎭</div>
     <div id="debug-toggle" onclick="toggleDebug()" title="Mérnöki Műszerfal">⚙️</div>
 
-    <!-- ÁLLAPOTFELIRAT: függőlegesen középen a kijelző teteje és az arc teteje között (app.js) -->
+    <!-- ÁLLAPOTFELIRAT: függőlegesen középen a kijelző teteje és az arc teteje között (face.js) -->
     <div class="status" id="status">Ébredezek</div>
 
     <div class="visor-container">
@@ -86,7 +86,7 @@
         
         <!-- 2. OSZLOP -->
         <div class="debug-col">
-            <h3>VEZÉRLÉS & ODOM</h3>
+            <h3>VEZÉRLÉS</h3>
             <div id="joystick-zone"></div>
             <div class="odom-data">
                 L: <span id="enc-l">0</span> | R: <span id="enc-r">0</span>
@@ -114,9 +114,10 @@
         </div>
     </div>
 
-    <!-- Könyvtárak betöltése: ROS 2 kommunikáció + Virtuális Joystick -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/nipplejs/0.10.1/nipplejs.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/roslibjs/1.3.0/roslib.min.js"></script>
-    <script src="app.js"></script>
+    <!-- Könyvtárak (helyben, hogy internet nélkül is működjön): virtuális joystick + rosbridge-kliens -->
+    <script src="lib/nipplejs.min.js"></script>
+    <script src="lib/roslib.min.js"></script>
+    <script src="face.js"></script>
+    <script src="dashboard.js"></script>
 </body>
 </html>

@@ -117,7 +117,7 @@ class ArduinoBridge(Node):
                     elif cmd == "enc":
                         self.process_odometry(val)
                     
-                    if cmd in ["bump", "cliff", "dist", "pwr"]:
+                    if cmd in ["bump", "cliff", "dist", "pwr", "enc"]:
                         msg = String()
                         msg.data = json.dumps({"type": cmd, "val": val})
                         self.sensor_pub.publish(msg)

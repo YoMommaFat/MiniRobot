@@ -5,6 +5,8 @@ import rclpy
 import threading
 from rclpy.node import Node
 from rclpy.logging import get_logger
+from rclpy.qos import DurabilityPolicy, QoSProfile
+from rai_interfaces.msg import HRIMessage
 from std_msgs.msg import Bool, String
 from rai.communication.ros2 import ROS2Context
 from rai_s2s.asr.agents.asr_agent import SpeechRecognitionAgent
@@ -25,9 +27,7 @@ class MuteableVAD:
     
     def __call__(self, audio_data, input_parameters):
         if self.is_muted:
-            if self._was_speech:
-                get_logger('asr_node').info("Robot started speaking, recording aborted.")
-                self._was_speech = False
+            self._was_speech = False
             return False, {}
             
         is_speech, info = self.real_vad(audio_data, input_parameters)
@@ -45,18 +45,43 @@ class MuteableVAD:
         self._was_speech = False
         self.real_vad.reset()
 
-# ROS 2 Node: a mikrofon néma, ha a robot beszél (TTS) vagy alszik
+TURN_TIMEOUT = 30.0  # mp: ha a felvétel lezárulta után ennyi ideig nem jön válasz, a mikrofon visszakapcsol
+
+# ROS 2 Node: a mikrofon némítása (váltott beszéd). A mikrofon néma, ha az alábbiak közül legalább egy igaz:
+#  - a felvétel lezárult (a RAI "stop" jele): a robot hallotta a kérdést, és a válaszig nem figyel.
+#    Visszakapcsol, ha a robot befejezte a beszédet, ha az átírás üres, vagy TURN_TIMEOUT után.
+#  - a robot beszél (/robot_speaking)
+#  - a robot alszik (/robot_state: SLEEPING ... AWAKE)
+# Minden változáskor közzéteszi a /mic_open jelet (az arc ebből írja ki a "Figyelek" feliratot).
 class MuteListenerNode(Node):
     def __init__(self, muteable_vad):
         super().__init__('asr_mute_listener')
         self.muteable_vad = muteable_vad
+        self.turn_closed = False
         self.speaking = False
         self.sleeping = False
+        self.turn_timer = None
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)  # a később induló arc is megkapja
+        self.mic_pub = self.create_publisher(Bool, '/mic_open', latched)
+        self.create_subscription(String, '/voice_commands', self.on_voice_command, 10)
+        self.create_subscription(HRIMessage, '/from_human', self.on_question, 10)
         self.create_subscription(Bool, '/robot_speaking', self.on_speaking, 10)
         self.create_subscription(String, '/robot_state', self.on_robot_state, 10)
+        self.mic_open = None
+        self.update()
+
+    def on_voice_command(self, msg):
+        if msg.data == "stop":  # vége a felvételnek, indul az átírás
+            self.set_turn_closed(True)
+
+    def on_question(self, msg):
+        if not msg.text.strip():  # üres átírás (zaj volt): nem lesz válasz
+            self.set_turn_closed(False)
 
     def on_speaking(self, msg):
         self.speaking = msg.data
+        if not msg.data:  # a robot befejezte a beszédet (vagy üres volt a válasz)
+            self.turn_closed = False
         self.update()
 
     def on_robot_state(self, msg):
@@ -66,12 +91,34 @@ class MuteListenerNode(Node):
             self.sleeping = False
         self.update()
 
+    def set_turn_closed(self, closed):
+        self.turn_closed = closed
+        if self.turn_timer is not None:
+            self.turn_timer.cancel()
+            self.turn_timer = None
+        if closed:
+            self.turn_timer = self.create_timer(TURN_TIMEOUT, self.on_turn_timeout)
+        self.update()
+
+    def on_turn_timeout(self):
+        self.get_logger().warning("No answer in time, microphone re-enabled.")
+        self.set_turn_closed(False)
+
     def update(self):
-        self.muteable_vad.is_muted = self.speaking or self.sleeping
+        muted = self.turn_closed or self.speaking or self.sleeping
+        self.muteable_vad.is_muted = muted
+        if self.mic_open == (not muted):
+            return
+        self.mic_open = not muted
+        msg = Bool()
+        msg.data = self.mic_open
+        self.mic_pub.publish(msg)
         if self.sleeping:
             status = "MUTED (Robot sleeping)"
         elif self.speaking:
             status = "MUTED (Robot speaking)"
+        elif self.turn_closed:
+            status = "MUTED (Waiting for answer)"
         else:
             status = "LISTENING"
         self.get_logger().info(f"Microphone status: {status}")
