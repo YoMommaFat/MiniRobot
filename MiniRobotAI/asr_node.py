@@ -3,6 +3,7 @@ import os
 import json
 import time
 import numpy as np
+from openai import RateLimitError
 import rclpy
 import threading
 from rclpy.node import Node
@@ -52,15 +53,29 @@ class MuteableVAD:
         self._was_speech = False
         self.real_vad.reset()
 
+ASR_ERROR_REPLY = "[SORRY] Most nem hallom, mit mondasz, nem érem el a leiratozót."
+ASR_LIMIT_REPLY = "[SORRY] Elfogyott a leiratozási keretem, egy darabig nem hallom, mit mondasz."
+
+
 # A RAI OpenAIWhisper 32 bites lebegőpontos WAV-ot küld, pedig a mikrofon 16 bites: ez kétszer akkora
 # feltöltés, plusz információ nélkül. Itt a 16 bites mintákat változatlanul küldjük.
+# Ha a Groq hibát ad (keret, hálózat), az on_error jelzi, és üres leiratot adunk vissza:
+# a RAI leiratozó szála így nem omlik össze.
 class Int16Whisper(OpenAIWhisper):
+    on_error = None
+
     def transcribe(self, data):
-        with io.BytesIO() as wav:
-            wavfile.write(wav, self.sample_rate, data.astype(np.int16, copy=False))
-            wav.seek(0)
-            wav.name = "speech.wav"
-            response = self.model(file=wav, language=self.language)
+        try:
+            with io.BytesIO() as wav:
+                wavfile.write(wav, self.sample_rate, data.astype(np.int16, copy=False))
+                wav.seek(0)
+                wav.name = "speech.wav"
+                response = self.model(file=wav, language=self.language)
+        except Exception as e:
+            get_logger('asr_node').error(f"Transcription failed: {e}")
+            if self.on_error is not None:
+                self.on_error(ASR_LIMIT_REPLY if isinstance(e, RateLimitError) else ASR_ERROR_REPLY)
+            return ""
         get_logger('asr_node').info(f"Transcript: {response.text}")
         return response.text
 
@@ -71,6 +86,8 @@ TURN_TIMEOUT = 30.0  # mp: ha a felvétel lezárulta után ennyi ideig nem jön 
 #    Visszakapcsol, ha a robot befejezte a beszédet, ha az átírás üres, vagy TURN_TIMEOUT után.
 #  - a robot beszél (/robot_speaking)
 #  - a robot alszik (/robot_state: SLEEPING ... AWAKE)
+# Leiratozási hibánál hibaállapotot jelez (/robot_state: ERROR), és a robot kimondja a hibát; a mikrofon
+# a hibaüzenet után kapcsol vissza.
 # Minden változáskor közzéteszi a /mic_open jelet (az arc ebből írja ki a "Figyelek" feliratot).
 class MuteListenerNode(Node):
     def __init__(self, muteable_vad):
@@ -82,6 +99,9 @@ class MuteListenerNode(Node):
         self.turn_timer = None
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)  # a később induló arc is megkapja
         self.mic_pub = self.create_publisher(Bool, '/mic_open', latched)
+        self.state_pub = self.create_publisher(String, '/robot_state', 10)
+        self.tts_pub = self.create_publisher(HRIMessage, '/to_human', 10)
+        self.error_pending = False  # a hibaüzenet még nem hangzott el: az üres leirat ne kapcsolja vissza a mikrofont
         self.create_subscription(String, '/voice_commands', self.on_voice_command, 10)
         self.create_subscription(HRIMessage, '/from_human', self.on_question, 10)
         self.create_subscription(Bool, '/robot_speaking', self.on_speaking, 10)
@@ -97,12 +117,13 @@ class MuteListenerNode(Node):
 
     def on_question(self, msg):
         mark("transcript", chars=len(msg.text.strip()))
-        if not msg.text.strip():  # üres átírás (zaj volt): nem lesz válasz
+        if not msg.text.strip() and not self.error_pending:  # üres átírás (zaj volt): nem lesz válasz
             self.set_turn_closed(False)
 
     def on_speaking(self, msg):
         self.speaking = msg.data
         if not msg.data:  # a robot befejezte a beszédet (vagy üres volt a válasz)
+            self.error_pending = False
             self.set_turn_closed(False)  # az időzítőt is leállítja
             return
         self.update()
@@ -125,7 +146,20 @@ class MuteListenerNode(Node):
 
     def on_turn_timeout(self):
         self.get_logger().warning("No answer in time, microphone re-enabled.")
+        self.error_pending = False
         self.set_turn_closed(False)
+
+    def report_error(self, reply):
+        """Leiratozási hiba (a leiratozó szálából hívódik): hibaállapot és kimondott hibaüzenet."""
+        self.error_pending = True
+        state = String()
+        state.data = "ERROR"
+        self.state_pub.publish(state)
+        for text, end in ((reply, False), ("", True)):
+            msg = HRIMessage()
+            msg.text = text
+            msg.seq_end = end
+            self.tts_pub.publish(msg)
 
     def update(self):
         muted = self.turn_closed or self.speaking or self.sleeping
@@ -189,6 +223,7 @@ def main():
     
     # Start the mute listener Node on a separate thread
     mute_node = MuteListenerNode(muteable_vad)
+    transcription_model.on_error = mute_node.report_error
     spin_thread = threading.Thread(target=rclpy.spin, args=(mute_node,))
     spin_thread.daemon = True
     spin_thread.start()

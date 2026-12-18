@@ -67,14 +67,14 @@ A robot éppen aktuális állapota az arc fölött felirattal jelenik meg. Az á
 | `THINKING` | Gondolkodom | a kérdés a Geminihez megy | nem üres `/from_human` |
 | `SPEAKING` | Beszélek | megszólal az első hang | `/robot_mouth` = true |
 | `IDLE` | (üres) | a robot befejezte a beszédet, a mikrofon még néma | `/robot_mouth` = false |
-| `ERROR` | Gondom van | a Gemini nem válaszol; a hibaüzenet végéig tart | `/robot_state` = `ERROR` (agent) |
+| `ERROR` | Gondom van | a Groq leiratozó vagy a Gemini hibát ad (például elfogyott a keret); a kimondott hibaüzenet végéig tart | `/robot_state` = `ERROR` (asr_node, agent) |
 | `SLEEPING` | Alszom | a felhasználó kérésére a Gemini meghívja a `go_to_sleep` eszközt | `/robot_state` = `SLEEPING` (agent) |
 
-A `/voice_commands` jeleit a RAI beszédfelismerő ügynöke küldi. Az `/robot_state` (`std_msgs/msg/String`) a kifejezett állapotjelek topikja: az agent küldi az `ERROR` és a `SLEEPING` jelet, a `face_node` pedig az `AWAKE` jelet, amikor valaki megnyomja a kijelzőn az Ébredj gombot.
+A `/voice_commands` jeleit a RAI beszédfelismerő ügynöke küldi. Az `/robot_state` (`std_msgs/msg/String`) a kifejezett állapotjelek topikja: az asr_node és az agent az `ERROR`, az agent a `SLEEPING` jelet küldi, a `face_node` pedig az `AWAKE` jelet, amikor valaki megnyomja a kijelzőn az Ébredj gombot.
 
 A robot váltott beszéddel működik: amíg a kérdésen dolgozik és válaszol, nem figyel. Az [`asr_node.py`](../asr_node.py) a mikrofont (a hangérzékelést) akkor némítja, ha az alábbiak közül legalább egy igaz:
 
-* **A felvétel lezárult:** a RAI `stop` jelétől. Visszakapcsol, ha a robot befejezte a beszédet (`/robot_speaking` = false), ha az átírás üres (üres `/from_human`), vagy 30 másodperc után biztonsági időkorlátként.
+* **A felvétel lezárult:** a RAI `stop` jelétől. Visszakapcsol, ha a robot befejezte a beszédet (`/robot_speaking` = false), ha az átírás üres (üres `/from_human`), vagy 30 másodperc után biztonsági időkorlátként. Ha a leiratozás hibát ad, a robot kimondja a hibát, és a mikrofon ennek végén kapcsol vissza.
 * **A robot beszél:** a TTS `/robot_speaking` jele már a hang előállítása előtt bekapcsol, és csak az utolsó hang után 0,5 másodperccel kapcsol ki. Ez hosszabb az ASR 0,4 másodperces előpufferénél, így a következő felvételbe nem kerül a robot hangja.
 * **A robot alszik:** a `SLEEPING` jeltől az `AWAKE` jelig.
 

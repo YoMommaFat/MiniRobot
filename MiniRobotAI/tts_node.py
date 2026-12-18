@@ -128,8 +128,8 @@ class TTSNode(Node):
                     # (a szintézis a Pi-n 1-2 mp is lehet), és még a hangkimenet pufferének idejét is kivárja.
                     self.speak_timer = threading.Timer(self.speaking_delay, self.set_mouth, args=(True,))
                     self.speak_timer.start()
-            except (BrokenPipeError, OSError) as e:
-                self.get_logger().error(f"aplay stopped: {e}")
+            except Exception as e:  # aplay leállt vagy a Piper hibázott: a válasz itt véget ér, a robot ne ragadjon be
+                self.get_logger().error(f"Readout failed: {e}")
                 self.finish(aplay)
                 aplay = None
 
