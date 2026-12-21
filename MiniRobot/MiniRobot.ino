@@ -1,84 +1,105 @@
-#include "VisiBot_lib.h"
-#include "Motor_lib.h"
-#include <ArduinoJson.h>        // Arduino IDE-ből "ArduinoJson by Benoit Blanchon"
-// https://arduinojson.org/v6/how-to/do-serial-communication-between-two-boards/
-#include <Arduino_FreeRTOS.h>   // Arduino IDE-ből "FreeRTOS by Richard Barry"
-#include <Adafruit_NeoPixel.h>  // Arduino IDE-ből "Adafruit NeoPixel by Adafruit"
+#include "hal.h"
+#include "motor.h"
+#include <ArduinoJson.h>        // Arduino IDE library: "ArduinoJson by Benoit Blanchon"
+#include <Arduino_FreeRTOS.h>   // Arduino IDE library: "FreeRTOS by Richard Barry"
+#include <Adafruit_NeoPixel.h>  // Arduino IDE library: "Adafruit NeoPixel by Adafruit"
 
-#define PAUSE_RCV 20
-#define PAUSE_ENC 100
-#define PAUSE_CLIFF 100
-#define PAUSE_BUMP 100
-#define PAUSE_DIST 500
-#define PAUSE_PWR 100
-#define PAUSE_BLINK 500
-#define PAUSE_LED 200 // 2400/12=200
-#define CLIFF_THR 32 // Cliff threshold
-#define USART Serial2 // Node-RED serial port
-//#define USART Serial
+// Periods in ms, whole multiples of the 16 ms tick (pause() rounds down to ticks)
+#define PAUSE_RCV 16            // 1 tick: as often as possible because of the 64-byte RX buffer
+#define PAUSE_SAFETY 96         // 6 ticks, ~10 Hz
+#define PAUSE_TELEMETRY 96      // 6 ticks, ~10 Hz
+#define PAUSE_BLINK 496         // 31 ticks
+#define PAUSE_POWER 192         // 12 ticks; 12 steps = 2.3 s button hold to power off
+#define CLIFF_THR 32            // cliff sensor ADC value below this = edge
 
-bool shutDown = 0; // Maybe remove global variables?
+volatile bool shutDown = false; // set by the pdn command, starts the power-down countdown in TaskPower
+volatile int motorCmdL = 0;     // motor command from the Pi; accessed only via set/getMotorCmd (critical section)
+volatile int motorCmdR = 0;
+bool motorAssist = true;        // Motor Assist (cliff and bumper) enabled
+volatile int safetyVal[8];      // TaskSafety readings for telemetry: CFL, CFM, CFR, CRL, CRM, CRR, BPL, BPR
 Led led1(LED1);
-Led led2(LED2);
+Led led2(LED2);                 // unused, only drives the LED2 pin low
 RotEnc_L encL;
 RotEnc_R encR;
-Adafruit_NeoPixel strip(LED_COUNT, RGB_LED, NEO_GRB + NEO_KHZ800);
+Adafruit_NeoPixel strip(LED_COUNT, L_DAT, NEO_GRB + NEO_KHZ800);
+
+void setMotorCmd(int left, int right) { // store the motor command from the Pi (both motors at once)
+  taskENTER_CRITICAL();
+  motorCmdL = left;
+  motorCmdR = right;
+  taskEXIT_CRITICAL();
+}
+
+void getMotorCmd(int &left, int &right) { // read the stored motor command (both motors at once)
+  taskENTER_CRITICAL();
+  left = motorCmdL;
+  right = motorCmdR;
+  taskEXIT_CRITICAL();
+}
 
 void setup() {
-  mainPowerOn();    // Turn on self power hold (if JP1 is not used)
-  auxPowerOn();     // Turn on power for Raspberry Pi
-  analogReference(INTERNAL2V56);
-  USART.begin(115200);
+  halBegin(); // power hold, Pi power, ADC reference, sensor power
+  PI_SERIAL.begin(115200);
   Serial.begin(115200);
-  motorInit();      // motor pins In/Out
-  slowDecayLow();   // Set the decay mode of the motors
-
-  // More custom functions can be found in RGBWstrandtest example sketch
-  strip.begin();    // INITIALIZE NeoPixel strip object (REQUIRED)
-  strip.setBrightness(255); // Set BRIGHTNESS (max = 255)
-  strip.clear();    // Turn off all pixels
-  for(int i = 0; i <= 255; i++) {   // kb. 1 s alatt fel max. fényerőre
+  motorInit(); // drivers asleep, PWM 0
+  slowDecayLow();
+  led1.begin();
+  led2.begin();
+  encL.begin();
+  encR.begin();
+  strip.begin();
+  strip.setBrightness(255);
+  strip.clear();
+  for(int i = 0; i <= 255; i++) { // up to full brightness in about 1 s
     strip.setPixelColor(LED_LEFT, i, i, i);
     strip.setPixelColor(LED_RIGHT, i, i, i);
     strip.show(); delay(4);
   }
-  for(int i = 255; i >= 64; i--) {  // kb. 0,5 s alatt le negyed fényerőre
+  for(int i = 255; i >= 64; i--) { // down to quarter brightness in about 0.5 s
     strip.setPixelColor(LED_LEFT, i, i, i);
     strip.setPixelColor(LED_RIGHT, i, i, i);
     strip.show(); delay(4);
   }
-
-  // pointer a funkcióra, neve, stack, params/NULL , priority, phandle/NULL
-  // prioritás = [1,31] kisebb szám a kisebb prioritás, lehet/kell több egyenlő. 0 = IDLE foglalt!
-  xTaskCreate(TaskBlink1, "task1", 128, NULL, 8, NULL);       // LED1 villogtatása
-  xTaskCreate(TaskReceive,"task2", 512, NULL, 8, NULL);       // fogadja a json csomagokat
-  xTaskCreate(TaskMotor,  "task3", 256, NULL, 6, NULL);       // motor init, az enkódereket jelentgeti
-  xTaskCreate(TaskCliff,  "task4", 256, NULL, 4, NULL);       // a clif szenzorokat jelentgeti
-  xTaskCreate(TaskBump,   "task5", 256, NULL, 4, NULL);       // a bumper szenzorokat jelentgeti
-  xTaskCreate(TaskDist,   "task6", 256, NULL, 4, NULL);       // a distance szenzorokat jelentgeti
-  xTaskCreate(TaskPwr,    "task7", 256, NULL, 4, NULL);       // az áram és feszültséget jelentgeti
-  xTaskCreate(TaskLED,    "task8", 512, NULL, 2, NULL);       // vezérli az RGB LED-et
-
-  // Ez után nem volna szabad több utasítást beírni. Előtte szabad, akár blocking-ot is.
-  vTaskStartScheduler(); // ettől kezdve az RTOS uralkodik! 
+  // stack in bytes (estimated, with margin); priority 1..3 only: feilipu FreeRTOS silently caps higher values to 3
+  xTaskCreate(TaskSafety, "safety", 512, NULL, 3, NULL);      // cliff + bumpers, Motor Assist, motor PWM output
+  xTaskCreate(TaskReceive,"receive",512, NULL, 3, NULL);      // receives the JSON commands
+  xTaskCreate(TaskTelemetry,"telemetry",512, NULL, 2, NULL);  // sends all telemetry (the only writer of PI_SERIAL)
+  xTaskCreate(TaskPower,  "power",  512, NULL, 1, NULL);      // ring startup effect, power button / pdn countdown, power off
+  xTaskCreate(TaskBlink,  "blink",  192, NULL, 1, NULL);      // blinks LED1 (debug)
+  vTaskStartScheduler(); // from here on the RTOS is in charge
 }
 
 void loop() {
 }
 
-void TaskReceive(void *pvParameters) { // TASK: fogadja a json csomagokat
+void TaskReceive(void *pvParameters) { // TASK: receives the JSON commands
   (void) pvParameters;
   long color;
   int pwmL, pwmR, time;
   String command;
-  StaticJsonDocument<100> doc; // Allocate the JSON document
+  StaticJsonDocument<100> doc;
+  static char line[80]; // one command line (the longest command is about 40 characters)
+  byte len = 0;
+  bool tooLong = false; // the line did not fit: drop it up to the next line end
   Serial.println("Receive task: running.");
 
   while (1) {
-    if (USART.available()) { // Check if the sender is transmitting
-      DeserializationError err = deserializeJson(doc, USART); // Read the JSON document
-      command = doc["cmd"].as<String>();
+    while (PI_SERIAL.available()) { // reads only bytes that have already arrived, never waits
+      char c = PI_SERIAL.read();
+      if (c != '\n') { // collect the line up to the line end
+        if (len < sizeof(line) - 1) { line[len++] = c; } else { tooLong = true; }
+        continue;
+      }
+      line[len] = '\0';         // line complete
+      bool skip = tooLong || (len == 0);
+      if (tooLong) { Serial.println("Command too long, dropped."); }
+      len = 0;
+      tooLong = false;
+      if (skip) { continue; }
+
+      DeserializationError err = deserializeJson(doc, line);
       if (err == DeserializationError::Ok) {
+        command = doc["cmd"].as<String>();
         Serial.print("cmd = ");
         Serial.print(command);
         Serial.print(", ");
@@ -87,10 +108,9 @@ void TaskReceive(void *pvParameters) { // TASK: fogadja a json csomagokat
           pwmR = doc["val"][1].as<int>();
           Serial.print("val = "); Serial.print(pwmL);
           Serial.print(", "); Serial.println(pwmR);
-          if (pwmL < -90) pwmL = -90; else if (pwmL > 90) pwmL = 90;
-          if (pwmR < -90) pwmR = -90; else if (pwmR > 90) pwmR = 90;
-          setMotorDest(MOTOR_L, pwmL);
-          setMotorDest(MOTOR_R, pwmR);
+          pwmL = constrain(pwmL, -100, 100); // the Pi sends ±100 too; 100 = PWM 200 (78%)
+          pwmR = constrain(pwmR, -100, 100);
+          setMotorCmd(pwmL, pwmR);
         }
         else if (command == "ledL") {
           color = doc["val"].as<long>();
@@ -109,169 +129,139 @@ void TaskReceive(void *pvParameters) { // TASK: fogadja a json csomagokat
           Serial.println("Turning off motors.");
           motorSleep();
           Serial.print("Powering down in "); Serial.print(time); Serial.println(" milliseconds.");
-          delay(time);
-          shutDown = 1;
+          delay(time); // = vTaskDelay with this FreeRTOS port, other tasks keep running
+          shutDown = true;
         }
         else {
           Serial.println("Unknown command received!");
         }
       }
       else {
-        Serial.print("deserializeJson() returned "); // Print error to the "debug" serial port
+        Serial.print("deserializeJson() returned ");
         Serial.println(err.c_str());
-        while (USART.available() > 0) { USART.read(); } // Flush all bytes in the serial port buffer
       }
     }
     pause(PAUSE_RCV);
   }
 }
 
-void TaskMotor(void *pvParameters) { // TASK: további motor init, valamint az enkódereket jelentgeti
-  (void) pvParameters;
-  static char buf[32];
-  long left, right;
-  Serial.print("Time constant: "); Serial.print(portTICK_PERIOD_MS); Serial.println(".");
-  Serial.println("Motor task: running.");
-  motorWake(); // Turn on motors
-
-  while (1) {
-    left = encL.getCnt();
-    right = encR.getCnt();
-    sprintf(buf, "{\"cmd\":\"enc\",\"val\":[%ld,%ld]}", left, right);
-    USART.println(buf);
-    pause(PAUSE_ENC);
-  }
-}
-
-void TaskCliff(void *pvParameters) { // TASK: a clif szenzorokat jelentgeti
+void TaskSafety(void *pvParameters) { // TASK: cliff sensors and bumpers, Motor Assist, motor PWM output
   (void) pvParameters;
   int CFL, CFM, CFR;
   int CRL, CRM, CRR;
-  bool bCFL, bCFM, bCFR;
-  bool bCRL, bCRM, bCRR;
-  static char buf[100];
-  Serial.println("Clif task: running.");
-  pinMode(CF_PW, OUTPUT); // Front cliff FET power init
-  pinMode(CR_PW, OUTPUT); // Rear cliff FET power init
-  digitalWrite(CF_PW, LOW); // Front cliff FET power on
-  digitalWrite(CR_PW, LOW); // Rear cliff FET power on
-
-  while(1) {
-    CFL = analogRead(CF_L);
-    CFM = analogRead(CF_M);
-    CFR = analogRead(CF_R);
-    CRL = analogRead(CR_L);
-    CRM = analogRead(CR_M);
-    CRR = analogRead(CR_R);
-
-    if (getMotorAssist()) {
-      if (CFL < CLIFF_THR) { bCFL = true; } else { bCFL = false; }
-      if (CFM < CLIFF_THR) { bCFM = true; } else { bCFM = false; }
-      if (CFR < CLIFF_THR) { bCFR = true; } else { bCFR = false; }
-      if (CRL < CLIFF_THR) { bCRL = true; } else { bCRL = false; }
-      if (CRM < CLIFF_THR) { bCRM = true; } else { bCRM = false; }
-      if (CRR < CLIFF_THR) { bCRR = true; } else { bCRR = false; }
-
-      if ((getMotorDest(MOTOR_L) > 0) && (bCFL || bCFM)) { setMotorDest(MOTOR_L, 0); }
-      if ((getMotorDest(MOTOR_L) < 0) && (bCRL || bCRM)) { setMotorDest(MOTOR_L, 0); }
-      if ((getMotorDest(MOTOR_R) > 0) && (bCFR || bCFM)) { setMotorDest(MOTOR_R, 0); }
-      if ((getMotorDest(MOTOR_R) < 0) && (bCRR || bCRM)) { setMotorDest(MOTOR_R, 0); }
-    }
-    setMotorPwm(MOTOR_L, getMotorDest(MOTOR_L));
-    setMotorPwm(MOTOR_R, getMotorDest(MOTOR_R));
-
-    sprintf(buf, "{\"cmd\":\"cliff\",\"val\":[%d,%d,%d,%d,%d,%d]}", CFL, CFM, CFR, CRL, CRM, CRR);
-    USART.println(buf);  
-    pause(PAUSE_CLIFF);
-  }
-}
-
-void TaskBump(void *pvParameters) { // TASK: a bumper szenzorokat jelentgeti
-  (void) pvParameters;
   int BPL, BPR;
-  static char buf[100];
-  Serial.println("Bumper task: running.");
-  pinMode(BP_PW, OUTPUT); // Bumper FET power init
-  digitalWrite(BP_PW, LOW); // Bumper FET power on
+  int L, R; // values sent to the motors (the stored command is not overwritten)
+  Serial.println("Safety task: running.");
+  motorWake();
 
   while(1) {
+    CFL = adcRead(CF_L);
+    CFM = adcRead(CF_M);
+    CFR = adcRead(CF_R);
+    CRL = adcRead(CR_L);
+    CRM = adcRead(CR_M);
+    CRR = adcRead(CR_R);
     BPL = digitalRead(BP_L);
     BPR = digitalRead(BP_R);
-    sprintf(buf, "{\"cmd\":\"bump\",\"val\":[%d,%d]}", BPL, BPR);
-    USART.println(buf);
-    pause(PAUSE_BUMP);
+
+    getMotorCmd(L, R);
+    if (motorAssist) {
+      // bumper (front): no forward travel, rotation kept (round body): subtract the rounded-up average
+      if (((BPL == BUMP_ACTIVE) || (BPR == BUMP_ACTIVE)) && (L + R > 0)) {
+        int s = (L + R + 1) / 2;
+        L -= s;
+        R -= s;
+      }
+      // cliff, per wheel: the wheels are outside the sensors, so a wheel may not move toward the edge
+      if ((L > 0) && ((CFL < CLIFF_THR) || (CFM < CLIFF_THR))) { L = 0; }
+      if ((R > 0) && ((CFR < CLIFF_THR) || (CFM < CLIFF_THR))) { R = 0; }
+      if ((L < 0) && ((CRL < CLIFF_THR) || (CRM < CLIFF_THR))) { L = 0; }
+      if ((R < 0) && ((CRR < CLIFF_THR) || (CRM < CLIFF_THR))) { R = 0; }
+    }
+    setMotorPwm(MOTOR_L, L);
+    setMotorPwm(MOTOR_R, R);
+
+    // only stored here; TaskTelemetry sends it, so this task never waits for the serial port
+    safetyVal[0] = CFL; safetyVal[1] = CFM; safetyVal[2] = CFR;
+    safetyVal[3] = CRL; safetyVal[4] = CRM; safetyVal[5] = CRR;
+    safetyVal[6] = BPL; safetyVal[7] = BPR;
+    pause(PAUSE_SAFETY);
   }
 }
 
-void TaskDist(void *pvParameters) { // TASK: a distance szenzorokat jelentgeti
+void TaskTelemetry(void *pvParameters) { // TASK: sends all telemetry; the only writer of PI_SERIAL
   (void) pvParameters;
+  static char buf[100];
+  int v[8];
+  long left, right;
   int DFL, DFM, DFR, DRM;
-  static char buf[100];
-  Serial.println("Distance task: running.");
-  pinMode(D_PW, OUTPUT); // Distance FET power init
-  digitalWrite(D_PW, LOW); // Distance FET power on
-
-  while(1) {
-    DFL = analogRead(DF_L);
-    DFM = analogRead(DF_M);
-    DFR = analogRead(DF_R);
-    DRM = analogRead(DB_M);
-    sprintf(buf, "{\"cmd\":\"dist\",\"val\":[%d,%d,%d,%d]}", DFL, DFM, DFR, DRM);
-    USART.println(buf);
-    pause(PAUSE_DIST);
-  }
-}
-
-void TaskPwr(void *pvParameters) { // TASK: az áram és feszültséget jelentgeti
-  (void) pvParameters;
   int aML_VP, aMR_VP, aU_BAT, aRS_OP, aI_ARD, aI_RPI;
-  static char buf[100];
-  Serial.println("Current/voltage task: running.");
+  Serial.print("Time constant: "); Serial.print(portTICK_PERIOD_MS); Serial.println(".");
+  Serial.println("Telemetry task: running.");
 
   while(1) {
-    aML_VP = analogRead(ML_VP);
-    aMR_VP = analogRead(MR_VP);
-    aU_BAT = analogRead(U_BAT);
-    aRS_OP = analogRead(RS_OP);
-    aI_ARD = analogRead(I_ARD);
-    aI_RPI = analogRead(I_RPI);
+    left = encL.getCnt();
+    right = encR.getCnt();
+    sprintf(buf, "{\"cmd\":\"enc\",\"val\":[%ld,%ld]}", left, right);
+    PI_SERIAL.println(buf);
+
+    taskENTER_CRITICAL(); // TaskSafety must not overwrite it while copying
+    for (byte i = 0; i < 8; i++) { v[i] = safetyVal[i]; }
+    taskEXIT_CRITICAL();
+    sprintf(buf, "{\"cmd\":\"cliff\",\"val\":[%d,%d,%d,%d,%d,%d]}", v[0], v[1], v[2], v[3], v[4], v[5]);
+    PI_SERIAL.println(buf);
+    sprintf(buf, "{\"cmd\":\"bump\",\"val\":[%d,%d]}", v[6], v[7]);
+    PI_SERIAL.println(buf);
+
+    DFL = adcRead(DF_L);
+    DFM = adcRead(DF_M);
+    DFR = adcRead(DF_R);
+    DRM = adcRead(DB_M);
+    sprintf(buf, "{\"cmd\":\"dist\",\"val\":[%d,%d,%d,%d]}", DFL, DFM, DFR, DRM);
+    PI_SERIAL.println(buf);
+
+    aML_VP = adcRead(ML_VP);
+    aMR_VP = adcRead(MR_VP);
+    aU_BAT = adcRead(U_BAT);
+    aRS_OP = adcRead(RS_OP);
+    aI_ARD = adcRead(I_ARD);
+    aI_RPI = adcRead(I_RPI);
     sprintf(buf, "{\"cmd\":\"pwr\",\"val\":[%d,%d,%d,%d,%d,%d]}", aU_BAT, aRS_OP, aI_ARD, aI_RPI, aML_VP, aMR_VP);
-    USART.println(buf);  
-    pause(PAUSE_PWR);
+    PI_SERIAL.println(buf);
+
+    pause(PAUSE_TELEMETRY);
   }
 }
 
-void TaskBlink1(void *pvParameters) { // TASK: debug célokra, a normál működéskor nincs bekapcsolva
+void TaskBlink(void *pvParameters) { // TASK: blinks LED1 (debug: if it blinks, the scheduler runs)
   (void) pvParameters;
   Serial.println("Blink task: running.");
 
   while(1) {
-    led1.on();
-    pause(PAUSE_BLINK);
-    led1.off();
+    led1.toggle();
     pause(PAUSE_BLINK);
   }
 }
 
-void TaskLED(void *pvParameters) { // TASK: vezérli az RGB LED-et
+void TaskPower(void *pvParameters) { // TASK: ring startup effect, power button / pdn countdown, power off
   (void) pvParameters;
-  int cntPAR_BTN = 0;
-  Serial.println("NeoPixel task: running.");
-  for(int i = 0; i <= 100; i++) {
-    for(int j = 0; j < LED_RING; j++) { strip.setPixelColor(j+2, 0, 0, i); }
+  int countdown = 0;
+  Serial.println("Power task: running.");
+  for(int i = 0; i <= 100; i++) { // startup effect: ring fades in and out in blue
+    for(int j = 0; j < LED_RING; j++) { strip.setPixelColor(LED_RING_FIRST + j, 0, 0, i); }
     strip.show(); delay(5);
   }
   for(int i = 100; i >= 0; i--) {
-    for(int j = 0; j < LED_RING; j++) { strip.setPixelColor(j+2, 0, 0, i); }
+    for(int j = 0; j < LED_RING; j++) { strip.setPixelColor(LED_RING_FIRST + j, 0, 0, i); }
     strip.show(); delay(5);
   }
 
   while(1) {
-    if(digitalRead(PAR_BTN) || shutDown) {
-      strip.setPixelColor(cntPAR_BTN+2, 255, 0, 0);
+    if(digitalRead(PAR_BTN) || shutDown) {  // button held or pdn: one more red ring LED per step
+      strip.setPixelColor(LED_RING_FIRST + countdown, 255, 0, 0);
       strip.show();
-      cntPAR_BTN++;
-      if(cntPAR_BTN >= LED_RING) {
+      countdown++;
+      if(countdown >= LED_RING) {
         Serial.println("Powering down now.");
         for(int i = 255; i >= 0; i--) {
           strip.setBrightness(i);
@@ -279,16 +269,16 @@ void TaskLED(void *pvParameters) { // TASK: vezérli az RGB LED-et
           delay(4);
         }
         mainPowerOff();
-        while(1);
+        while(1); // wait for the power to drop (stays here if JP1 is fitted)
       }
     }
     else {
-      if(cntPAR_BTN != 0) {
-        for(int i = 0; i < LED_RING; i++) { strip.setPixelColor(i+2, 0, 0, 0); }
+      if(countdown != 0) { // button released before the end: cancel
+        for(int i = 0; i < LED_RING; i++) { strip.setPixelColor(LED_RING_FIRST + i, 0, 0, 0); }
         strip.show();
-        cntPAR_BTN = 0;
+        countdown = 0;
       }
     }
-    pause(PAUSE_LED);
+    pause(PAUSE_POWER);
   }
 }

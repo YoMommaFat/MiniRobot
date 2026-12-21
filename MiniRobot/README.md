@@ -5,8 +5,8 @@ Ez a mappa a MiniRobot alsó szintű vezérlőjének firmware-jét tartalmazza:
 | Fájl | Tartalom |
 | :--- | :--- |
 | [`MiniRobot.ino`](MiniRobot.ino) | FreeRTOS taskok, JSON kommunikáció, LED- és tápvezérlés |
-| [`VisiBot_lib.h`](VisiBot_lib.h) / [`VisiBot_lib.cpp`](VisiBot_lib.cpp) | Lábkiosztás, LED és enkóder osztályok, `pause()`, tápvezérlés |
-| [`Motor_lib.h`](Motor_lib.h) / [`Motor_lib.cpp`](Motor_lib.cpp) | DRV8801 motorvezérlők kezelése, Motor Assist |
+| [`hal.h`](hal.h) / [`hal.cpp`](hal.cpp) | Lábkiosztás, LED osztály, `pause()`, `adcRead()`, tápvezérlés, FreeRTOS hibakezelők |
+| [`motor.h`](motor.h) / [`motor.cpp`](motor.cpp) | Hajtás: DRV8801 motorvezérlők (irány, PWM, decay mód, alvás) és kerékenkóderek |
 
 ---
 
@@ -19,7 +19,7 @@ Ez a mappa a MiniRobot alsó szintű vezérlőjének firmware-jét tartalmazza:
 | Port | Kódban | Sebesség | Kapcsolat | Szerep |
 | :--- | :--- | :--- | :--- | :--- |
 | UART0 | `Serial` | 115200 | P22 csatlakozó → USB–soros átalakító / ESP-01 (esp-link) | Programozás, debug konzol |
-| USART2 | `USART` / `Serial2` | 115200 | Raspberry Pi GPIO UART (`/dev/ttyAMA0`) | JSON parancsok és telemetria |
+| USART2 | `PI_SERIAL` / `Serial2` | 115200 | Raspberry Pi GPIO UART (`/dev/ttyAMA0`) | JSON parancsok és telemetria |
 
 ---
 
@@ -29,38 +29,31 @@ Ez a mappa a MiniRobot alsó szintű vezérlőjének firmware-jét tartalmazza:
 
 **LED-ek, gomb, táp**
 
-| Jel | Port | Arduino láb | Funkció |
+| Jel | Port | Pin | Funkció |
 | :--- | :--- | :---: | :--- |
-| `L_DAT` (`RGB_LED`) | PE3 | 3 | WS2812B adatvonal (2 fedélzeti + gyűrű) |
+| `L_DAT` | PE3 | 3 | WS2812B adatvonal (2 fedélzeti + gyűrű) |
 | `LED1` | PJ5 | 57 | Sárga LED 1 (1 kΩ → GND) |
 | `LED2` | PJ6 | 58 | Sárga LED 2 (1 kΩ → GND) |
 | `PAR_BTN` | PC6 | 50 | Bekapcsoló gomb bemenet (a gyűrű paneljén) |
 | `PAR_HLD` | PC7 | 51 | Saját táp tartása (kimenet, HIGH = bekapcsolva) |
 | `P_RPI` | PL0 | 26 | Raspberry Pi táp (kimenet, HIGH = bekapcsolva) |
 
-**Enkóderek** (külső megszakítás, INT4–INT7)
+**Motorok és enkóderek** (DRV8801)
 
-| Jel | Port | Arduino láb |
-| :--- | :--- | :---: |
-| `EL_A` | PE6 | 6 |
-| `EL_B` | PE7 | 7 |
-| `ER_A` | PE5 | 5 |
-| `ER_B` | PE4 | 4 |
-
-**Motorok** (DRV8801)
-
-| Jel | Bal | Arduino láb | Jobb | Arduino láb | Funkció |
+| Jel | Bal | Pin | Jobb | Pin | Funkció |
 | :--- | :--- | :---: | :--- | :---: | :--- |
 | PH | PB4 | 19 | PH4 | 12 | Irány |
 | EN | PH6 | 14 | PH5 | 13 | Sebesség (PWM) |
 | M1 | PB7 | 22 | PA1 | 66 | Decay mód |
 | M2 | PB5 | 20 | PA3 | 64 | Decay mód |
 | SL | PB6 | 21 | PA2 | 65 | Alvás (HIGH = működik) |
-| FT | PH7 | 23 | PA0 | 67 | Hibajelzés (bemenet) |
+| FT | PH7 | 23 | PA0 | 67 | Hibajelzés (nyitott drain, belső felhúzás; LOW = hiba) |
+| EA | PE6 | 6 | PE5 | 5 | Enkóder A (`EL_A`, `ER_A`; INT6, INT5) |
+| EB | PE7 | 7 | PE4 | 4 | Enkóder B (`EL_B`, `ER_B`; INT7, INT4) |
 
 **Szenzorok tápja** (FET, LOW = bekapcsolva)
 
-| Jel | Port | Arduino láb | Szenzorok |
+| Jel | Port | Pin | Szenzorok |
 | :--- | :--- | :---: | :--- |
 | `CF_PW` | PA6 | 61 | Első cliff |
 | `CR_PW` | PL1 | 27 | Hátsó cliff |
@@ -69,7 +62,7 @@ Ez a mappa a MiniRobot alsó szintű vezérlőjének firmware-jét tartalmazza:
 
 **Analóg bemenetek** (referencia: belső 2,56 V)
 
-| Jel | Port | Arduino láb | Mérés |
+| Jel | Port | Pin | Mérés |
 | :--- | :--- | :---: | :--- |
 | `CF_L` | PF1 | 70 | Cliff, bal első |
 | `CF_M` | PK0 | 77 | Cliff, középső első |
@@ -90,7 +83,7 @@ Ez a mappa a MiniRobot alsó szintű vezérlőjének firmware-jét tartalmazza:
 
 **Ütközők** (digitális)
 
-| Jel | Port | Arduino láb |
+| Jel | Port | Pin |
 | :--- | :--- | :---: |
 | `BP_L` | PE2 | 2 |
 | `BP_R` | PG5 | 85 |
@@ -104,7 +97,7 @@ Ez a mappa a MiniRobot alsó szintű vezérlőjének firmware-jét tartalmazza:
 
 ### 2.3 RGB LED-ek
 
-* Lánc: `L_DAT` → fedélzeti LED 0 (jobb, `LED_RIGHT`) → fedélzeti LED 1 (bal, `LED_LEFT`) → P21 csatlakozó → 12 LED-es gyűrű (pixel 2–13).
+* Lánc: `L_DAT` → fedélzeti LED 0 (jobb, `LED_RIGHT`) → fedélzeti LED 1 (bal, `LED_LEFT`) → P21 csatlakozó → 12 LED-es gyűrű (pixel 2–13, `LED_RING_FIRST`, `LED_RING`).
 * Típus: WS2812B, `NEO_GRB + NEO_KHZ800`, összesen 14 pixel (`LED_COUNT`).
 
 ### 2.4 P21 – gyűrű csatlakozó
@@ -137,56 +130,58 @@ Ez a mappa a MiniRobot alsó szintű vezérlőjének firmware-jét tartalmazza:
 
 | Könyvtár | Szerző | Megjegyzés |
 | :--- | :--- | :--- |
-| FreeRTOS | Richard Barry (karbantartó: Phillip Stevens) | `Arduino_FreeRTOS.h` |
+| FreeRTOS | Richard Barry (karbantartó: Phillip Stevens) | `Arduino_FreeRTOS.h`, jelenleg a 11.3.3-0 verzió van használatban |
 | ArduinoJson | Benoit Blanchon | **v6.x** (a kód `StaticJsonDocument`-et használ) |
 | Adafruit NeoPixel | Adafruit | `Adafruit_NeoPixel.h` |
 
 ### 3.2 Indulás (`setup()`)
 
-1. Táp tartása (`mainPowerOn()`) és a Raspberry Pi tápja (`auxPowerOn()`).
-2. ADC referencia: belső 2,56 V.
-3. `Serial2` és `Serial` indítása, 115200 baud.
-4. Motorlábak beállítása, motorok alvó állapotban, „slow decay low” mód.
-5. A két fedélzeti RGB LED fehérben kb. 1 s alatt felfut teljes fényerőre, majd kb. 0,5 s alatt negyed fényerőre áll.
-6. A taskok létrehozása, majd az ütemező indítása (`vTaskStartScheduler()`).
+1. `halBegin()`: táp tartása (`mainPowerOn()`), a Raspberry Pi tápja (`auxPowerOn()`), ADC referencia (belső 2,56 V), a szenzorcsoportok tápja (cliff, ütköző, távolság).
+2. `Serial2` és `Serial` indítása, 115200 baud.
+3. Motorlábak beállítása, motorok alvó állapotban, „slow decay low” mód; a LED-ek és az enkóderek indítása (`begin()`).
+4. A két fedélzeti RGB LED fehérben kb. 1 s alatt felfut teljes fényerőre, majd kb. 0,5 s alatt negyed fényerőre áll.
+5. A taskok létrehozása, majd az ütemező indítása (`vTaskStartScheduler()`).
 
 A `setup()`-ban csak 15 ms-nál rövidebb `delay()` használható, mert az ütemező még nem fut.
 
 ### 3.3 Taskok
 
-| Task | Prioritás | Ütem | Feladat |
-| :--- | :---: | :---: | :--- |
-| `TaskBlink1` | 8 | 2 × 500 ms | A sárga LED1 villogtatása |
-| `TaskReceive` | 8 | 20 ms | JSON parancsok fogadása a `Serial2`-n |
-| `TaskMotor` | 6 | 100 ms | Motorok ébresztése, enkóderek jelentése (`enc`) |
-| `TaskCliff` | 4 | 100 ms | 6 cliff szenzor, Motor Assist, motor PWM kiadása (`cliff`) |
-| `TaskBump` | 4 | 100 ms | 2 ütköző (`bump`) |
-| `TaskDist` | 4 | 500 ms | 4 távolságmérő (`dist`) |
-| `TaskPwr` | 4 | 100 ms | Feszültség és áramok (`pwr`) |
-| `TaskLED` | 2 | 200 ms | Gyűrű indító effekt, bekapcsoló gomb figyelése, kikapcsolás |
+| Task | Prioritás | Ütem | Stack | Feladat |
+| :--- | :---: | :---: | :---: | :--- |
+| `TaskSafety` | 3 | 96 ms | 512 | Motorok ébresztése; 6 cliff szenzor és 2 ütköző, Motor Assist, motor PWM kiadása; a soros portra nem ír |
+| `TaskReceive` | 3 | 16 ms | 512 | JSON parancsok fogadása a `Serial2`-n |
+| `TaskTelemetry` | 2 | 96 ms | 512 | Az összes telemetria küldése (`enc`, `cliff`, `bump`, `dist`, `pwr`); egyedül ez ír a `Serial2`-re |
+| `TaskPower` | 1 | 192 ms | 512 | Gyűrű indító effekt, bekapcsoló gomb figyelése, kikapcsolás |
+| `TaskBlink` | 1 | 496 ms | 192 | A sárga LED1 váltogatása (debug: ha villog, az ütemező fut) |
 
-Késleltetés a taskokban: `pause(ms)` (`vTaskDelay`, legalább 1 tick).
+A prioritás 1–3 lehet: a feilipu FreeRTOS-ban `configMAX_PRIORITIES` = 4 (a 0 az üresjárati task-é), és a 3-nál nagyobb értéket a FreeRTOS hibaüzenet nélkül 3-ra vágja. A biztonsági funkció és a parancsfogadás a legfelső szinten fut, a telemetria alattuk, a kikapcsolás és a villogó a legalsón. Az ütemek a 16 ms-os tick többszörösei. A stackméretek becsültek, bő tartalékkal; a taskváltás és az interruptok is a futó task stackjét használják.
+
+Késleltetés a taskokban: `pause(ms)` (`vTaskDelay`, lefelé kerekítve tickre, legalább 1 tick).
+
+A taskok közös adatai védettek: a motorparancsot a `setMotorCmd()` / `getMotorCmd()` kritikus szakaszban, párban írja és olvassa; az enkóder-számlálót a `getCnt()` interrupt nélkül olvassa ki; minden ADC-mérés az `adcRead()`-en megy, a mérés idejére felfüggesztett ütemezővel.
 
 ### 3.4 Parancsok (Raspberry Pi → mikrovezérlő, `Serial2`)
 
 | Parancs | Érték | Hatás |
 | :--- | :--- | :--- |
-| `{"cmd":"mot","val":[L,R]}` | −90 … +90 | Bal és jobb motor célsebessége |
+| `{"cmd":"mot","val":[L,R]}` | −100 … +100 | Bal és jobb motor célsebessége (a PWM az érték kétszerese, 100 = 78% kitöltés) |
 | `{"cmd":"ledL","val":szín}` | 24 bites RGB szám | Bal fedélzeti LED színe |
 | `{"cmd":"ledR","val":szín}` | 24 bites RGB szám | Jobb fedélzeti LED színe |
 | `{"cmd":"pdn","val":ms}` | ms | Motorok leállítása, várakozás, majd kikapcsolás |
 
+Minden parancs egy sor, `\n`-nel lezárva. A `TaskReceive` várakozás nélkül gyűjti a beérkezett bájtokat, és csak a teljes sort értelmezi; a hibás vagy 80 karakternél hosszabb sort eldobja.
+
 ### 3.5 Telemetria (mikrovezérlő → Raspberry Pi, `Serial2`)
 
-A telemetria lekérdezés nélkül, a bekapcsolástól folyamatosan megy. Minden task a saját ütemében küldi a saját üzenetét; az ütemet a `MiniRobot.ino` elején lévő `PAUSE_…` konstansok adják (ms).
+A telemetria lekérdezés nélkül, a bekapcsolástól folyamatosan megy. Minden üzenetet a `TaskTelemetry` küld, `PAUSE_TELEMETRY` (96 ms) ütemben; a cliff- és ütközőértékeket a `TaskSafety` legutóbbi méréséből veszi.
 
 | Üzenet | Érték | Ütem |
 | :--- | :--- | :---: |
-| `{"cmd":"enc","val":[L,R]}` | Enkóder számlálók | 100 ms |
-| `{"cmd":"cliff","val":[CF_L,CF_M,CF_R,CR_L,CR_M,CR_R]}` | ADC (0–1023) | 100 ms |
-| `{"cmd":"bump","val":[BP_L,BP_R]}` | 0 / 1 | 100 ms |
-| `{"cmd":"dist","val":[DF_L,DF_M,DF_R,DB_M]}` | ADC (0–1023) | 500 ms |
-| `{"cmd":"pwr","val":[U_BAT,RS_OP,I_ARD,I_RPI,ML_VP,MR_VP]}` | ADC (0–1023) | 100 ms |
+| `{"cmd":"enc","val":[L,R]}` | Enkóder számlálók | 96 ms |
+| `{"cmd":"cliff","val":[CF_L,CF_M,CF_R,CR_L,CR_M,CR_R]}` | ADC (0–1023) | 96 ms |
+| `{"cmd":"bump","val":[BP_L,BP_R]}` | 0 / 1 | 96 ms |
+| `{"cmd":"dist","val":[DF_L,DF_M,DF_R,DB_M]}` | ADC (0–1023) | 96 ms |
+| `{"cmd":"pwr","val":[U_BAT,RS_OP,I_ARD,I_RPI,ML_VP,MR_VP]}` | ADC (0–1023) | 96 ms |
 
 ### 3.6 Fizikai értékek számítása (ADC → mértékegység)
 
@@ -203,21 +198,29 @@ Mindkét áramméréskor 1 A áram 1 V-ot ad az ADC bemenetén. A 2S LiPo tartom
 
 ### 3.7 Debug kiírások (`Serial`, UART0)
 
-* Induláskor minden task kiírja, hogy elindult (pl. `Motor task: running.`), a `TaskMotor` a tick hosszát is (`Time constant: 16.`).
+* Induláskor minden task kiírja, hogy elindult (pl. `Telemetry task: running.`), a `TaskTelemetry` a tick hosszát is (`Time constant: 16.`).
 * A `TaskReceive` minden fogadott parancsot visszaír (`cmd = mot, val = 50, 50`), hibás JSON esetén a hibát.
 * Kikapcsoláskor: `Powering down now.`
+* Végzetes hibánál: `FATAL: stack overflow in task <név>` vagy `FATAL: out of memory` (lásd 3.10).
 
 ### 3.8 Motor Assist
 
-A `TaskCliff` minden ciklusban megállítja azt a motort, amelyik a szakadék felé haladna:
-* előre (`> 0`): ha az első cliff szenzor értéke `CLIFF_THR` (32) alatt van,
-* hátra (`< 0`): ha a hátsó cliff szenzor értéke `CLIFF_THR` alatt van.
+A `TaskSafety` minden ciklusban a Pi utolsó motorparancsából (`L`, `R`) kiszámolja, mit adjon ki a motorokra. A tárolt parancsot nem írja át: ha az akadály vagy a szakadék eltűnik, a Pi utolsó parancsa újra érvényes.
 
-Alapértelmezetten bekapcsolva (`setMotorAssist(true)`).
+1. **Ütköző** (bármelyik jelez, `BUMP_ACTIVE`): a robot nem haladhat előre, de helyben foroghat, mert kerek. Ha `L + R > 0`, mindkét kerékből levonja az átlagukat; a különbségük, vagyis a forgás megmarad. Például 30, 70 (előre-balra ív) helyett −20, 20 (helyben balra fordul).
+2. **Cliff**, kerekenként (`CLIFF_THR` = 32 alatt szakadék): a kerék messzebb van a középponttól, mint az érzékelő, ezért a perem oldalán lévő kerék forgás közben sem mozdulhat a perem felé.
+   * a bal kerék nem mehet előre, ha a bal vagy a középső első érzékelő szakadékot lát; a jobb ugyanígy a jobb vagy a középső első érzékelővel,
+   * hátra ugyanígy a hátsó érzékelőkkel.
+
+Alapértelmezetten bekapcsolva (`motorAssist = true` a `MiniRobot.ino`-ban).
 
 ### 3.9 Kikapcsolás
 
-Ha a `PAR_BTN` folyamatosan HIGH, vagy `pdn` parancs érkezett, a `TaskLED` 200 ms-onként egy-egy gyűrű-LED-et pirosra kapcsol. A 12. után kiírja, hogy `Powering down now.`, kb. 1 s alatt elhalványítja a LED-eket, és a `mainPowerOff()` hívással kikapcsolja a tápot. Ha a gombot közben elengedik, a folyamat megszakad.
+Ha a `PAR_BTN` folyamatosan HIGH, vagy `pdn` parancs érkezett, a `TaskPower` 192 ms-onként egy-egy gyűrű-LED-et pirosra kapcsol. A 12. után kiírja, hogy `Powering down now.`, kb. 1 s alatt elhalványítja a LED-eket, és a `mainPowerOff()` hívással kikapcsolja a tápot. Ha a gombot közben elengedik, a folyamat megszakad.
+
+### 3.10 Hibakezelés
+
+A FreeRTOS stack-túlcsordulásnál és sikertelen memóriafoglalásnál hibakezelőt hív. A könyvtár alapértelmezett kezelője az Arduino Mega LED-jét (PB7) villogtatná, ami ezen a nyákon a bal motor `M1` lába, miközben a motorok tovább mennének. A `hal.cpp` saját kezelői ezért először leállítják a motorokat (PWM 0, alvás), kiírják a hibát a debug konzolra, majd a LED1 villog: stack-túlcsordulásnál gyorsan (100 ms), memóriahiánynál lassan (1 s). Ezután a program áll, újraindítani a táp ki- és bekapcsolásával vagy az esp-link **Reset µC** gombjával lehet.
 
 ---
 
