@@ -5,8 +5,9 @@ Ez a mappa a MiniRobot alsó szintű vezérlőjének firmware-jét tartalmazza:
 | Fájl | Tartalom |
 | :--- | :--- |
 | [`MiniRobot.ino`](MiniRobot.ino) | FreeRTOS taskok, JSON kommunikáció, LED- és tápvezérlés |
-| [`hal.h`](hal.h) / [`hal.cpp`](hal.cpp) | Lábkiosztás, LED osztály, `pause()`, `adcRead()`, tápvezérlés, FreeRTOS hibakezelők |
+| [`hal.h`](hal.h) / [`hal.cpp`](hal.cpp) | Lábkiosztás, LED osztály, `pause()`, tápvezérlés, FreeRTOS hibakezelők |
 | [`motor.h`](motor.h) / [`motor.cpp`](motor.cpp) | Hajtás: DRV8801 motorvezérlők (irány, PWM, decay mód, alvás) és kerékenkóderek |
+| [`upload.bat`](upload.bat) | Feltöltés az esp-linken, sikertelen kísérletnél újrapróbálva |
 
 ---
 
@@ -148,7 +149,7 @@ A `setup()`-ban csak 15 ms-nál rövidebb `delay()` használható, mert az ütem
 
 | Task | Prioritás | Ütem | Stack | Feladat |
 | :--- | :---: | :---: | :---: | :--- |
-| `TaskSafety` | 3 | 96 ms | 512 | Motorok ébresztése; 6 cliff szenzor és 2 ütköző, Motor Assist, motor PWM kiadása; a soros portra nem ír |
+| `TaskSensors` | 3 | 96 ms | 512 | Motorok ébresztése; az összes szenzor (16 ADC-csatorna, 2 ütköző), Motor Assist, motor PWM kiadása; egyedül ez használja az ADC-t, a soros portra nem ír |
 | `TaskReceive` | 3 | 16 ms | 512 | JSON parancsok fogadása a `Serial2`-n |
 | `TaskTelemetry` | 2 | 96 ms | 512 | Az összes telemetria küldése (`enc`, `cliff`, `bump`, `dist`, `pwr`); egyedül ez ír a `Serial2`-re |
 | `TaskPower` | 1 | 192 ms | 512 | Gyűrű indító effekt, bekapcsoló gomb figyelése, kikapcsolás |
@@ -158,7 +159,7 @@ A prioritás 1–3 lehet: a feilipu FreeRTOS-ban `configMAX_PRIORITIES` = 4 (a 0
 
 Késleltetés a taskokban: `pause(ms)` (`vTaskDelay`, lefelé kerekítve tickre, legalább 1 tick).
 
-A taskok közös adatai védettek: a motorparancsot a `setMotorCmd()` / `getMotorCmd()` kritikus szakaszban, párban írja és olvassa; az enkóder-számlálót a `getCnt()` interrupt nélkül olvassa ki; minden ADC-mérés az `adcRead()`-en megy, a mérés idejére felfüggesztett ütemezővel.
+A taskok közös adatai védettek: a motorparancsot a `setMotorCmd()` / `getMotorCmd()` párban írja és olvassa, a `sensorVal` tömböt a telemetria egyben másolja ki, mindkettőt `ATOMIC_BLOCK`-ban; az enkóder-számlálót a `getCnt()` interrupt nélkül olvassa ki; az ADC-t csak a `TaskSensors` használja.
 
 ### 3.4 Parancsok (Raspberry Pi → mikrovezérlő, `Serial2`)
 
@@ -173,7 +174,7 @@ Minden parancs egy sor, `\n`-nel lezárva. A `TaskReceive` várakozás nélkül 
 
 ### 3.5 Telemetria (mikrovezérlő → Raspberry Pi, `Serial2`)
 
-A telemetria lekérdezés nélkül, a bekapcsolástól folyamatosan megy. Minden üzenetet a `TaskTelemetry` küld, `PAUSE_TELEMETRY` (96 ms) ütemben; a cliff- és ütközőértékeket a `TaskSafety` legutóbbi méréséből veszi.
+A telemetria lekérdezés nélkül, a bekapcsolástól folyamatosan megy. Minden üzenetet a `TaskTelemetry` küld, `PAUSE_TELEMETRY` (96 ms) ütemben; a szenzorértékeket a `TaskSensors` legutóbbi méréséből veszi.
 
 | Üzenet | Érték | Ütem |
 | :--- | :--- | :---: |
@@ -198,14 +199,14 @@ Mindkét áramméréskor 1 A áram 1 V-ot ad az ADC bemenetén. A 2S LiPo tartom
 
 ### 3.7 Debug kiírások (`Serial`, UART0)
 
-* Induláskor minden task kiírja, hogy elindult (pl. `Telemetry task: running.`), a `TaskTelemetry` a tick hosszát is (`Time constant: 16.`).
+* Induláskor minden task kiírja, hogy elindult (pl. `Telemetry task: running.`).
 * A `TaskReceive` minden fogadott parancsot visszaír (`cmd = mot, val = 50, 50`), hibás JSON esetén a hibát.
 * Kikapcsoláskor: `Powering down now.`
 * Végzetes hibánál: `FATAL: stack overflow in task <név>` vagy `FATAL: out of memory` (lásd 3.10).
 
 ### 3.8 Motor Assist
 
-A `TaskSafety` minden ciklusban a Pi utolsó motorparancsából (`L`, `R`) kiszámolja, mit adjon ki a motorokra. A tárolt parancsot nem írja át: ha az akadály vagy a szakadék eltűnik, a Pi utolsó parancsa újra érvényes.
+A `TaskSensors` minden ciklusban a Pi utolsó motorparancsából (`L`, `R`) kiszámolja, mit adjon ki a motorokra. A tárolt parancsot nem írja át: ha az akadály vagy a szakadék eltűnik, a Pi utolsó parancsa újra érvényes.
 
 1. **Ütköző** (bármelyik jelez, `BUMP_ACTIVE`): a robot nem haladhat előre, de helyben foroghat, mert kerek. Ha `L + R > 0`, mindkét kerékből levonja az átlagukat; a különbségük, vagyis a forgás megmarad. Például 30, 70 (előre-balra ív) helyett −20, 20 (helyben balra fordul).
 2. **Cliff**, kerekenként (`CLIFF_THR` = 32 alatt szakadék): a kerék messzebb van a középponttól, mint az érzékelő, ezért a perem oldalán lévő kerék forgás közben sem mozdulhat a perem felé.
@@ -368,4 +369,5 @@ Mentés után: *Tools → Reload Board Data*. A MegaCore frissítésekor a bejeg
 * **Feltöltés:** *Tools → Programmer → esp-link WiFi (192.168.1.10)*, majd **Sketch → Upload Using Programmer** (**Ctrl+Shift+U**). Az esp-link a 23-as porton felismeri a programozást, és reseteli a robotot.
 * Feltöltés közben az esp-link weboldala és a Serial Monitor legyen zárva.
 * Sikertelen feltöltés esetén elég újra elindítani; a bootloader és a meglévő program megmarad.
+* **`upload.bat`:** ugyanazzal az `avrdude`-paranccsal tölt fel, mint az IDE, de sikertelen kísérletnél legfeljebb tízszer újrapróbálja. A legutóbb fordított `.hex`-et tölti fel, ezért előtte **Sketch → Verify/Compile** kell. A build mappa útvonala a fájlban van; ha a sketch mappája változik, át kell írni.
 * **Debug konzol:** `http://192.168.1.10/home.html` → **µC Console**, 115200 baud. A **Reset µC** gomb újraindítja a robotot.

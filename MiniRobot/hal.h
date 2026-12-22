@@ -89,7 +89,6 @@ class Led {
 
 void halBegin();            // power hold, Pi power, ADC reference, sensor power
 void pause(int ms);         // sleep in FreeRTOS ticks (rounded down, at least 1 tick)
-int adcRead(uint8_t pin);   // analogRead without task switches (the ADC is shared by several tasks)
 void mainPowerOn();         // self power hold on
 void mainPowerOff();        // self power hold off: the robot switches off
 void auxPowerOn();          // Raspberry Pi power on

@@ -34,13 +34,6 @@ void pause(int ms) {
   vTaskDelay(ticks ? ticks : 1);
 }
 
-int adcRead(uint8_t pin) { // analogRead with the scheduler suspended: no other task can change the channel
-  vTaskSuspendAll();
-  int value = analogRead(pin);
-  xTaskResumeAll();
-  return value;
-}
-
 void mainPowerOn() {
   digitalWrite(PAR_HLD, HIGH);
   pinMode(PAR_HLD, OUTPUT);
