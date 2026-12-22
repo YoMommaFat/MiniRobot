@@ -73,7 +73,7 @@
 #define MR_FT 67    // right motor fault (LOW = fault)
 
 #define PI_SERIAL Serial2 // UART to the Raspberry Pi (Serial = debug console)
-#define BUMP_ACTIVE LOW   // level of a pressed bumper (to be checked on the mechanics)
+#define BUMP_ACTIVE LOW   // level of a pressed bumper
 
 // Onboard LEDs (LED1, LED2)
 class Led {

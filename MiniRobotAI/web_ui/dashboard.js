@@ -104,7 +104,7 @@ function showSensor(data) {
         ['cfl', 'cfm', 'cfr', 'crl', 'crm', 'crr'].forEach((id, i) => {
             document.getElementById('sens-' + id).classList.toggle('active', v[i] < CLIFF_THR);
         });
-    } else if (data.type === 'bump') {  // [BPL, BPR]; 0 = lenyomva (feltételezés, a hardveren ellenőrizendő)
+    } else if (data.type === 'bump') {  // [BPL, BPR]; 0 = lenyomva
         document.getElementById('sens-bpl').classList.toggle('active', v[0] === 0);
         document.getElementById('sens-bpr').classList.toggle('active', v[1] === 0);
     } else if (data.type === 'pwr') {  // [U_BAT, RS_OP, I_ARD, I_RPI, ML_VP, MR_VP]
@@ -114,7 +114,7 @@ function showSensor(data) {
         document.getElementById('cur-mr').innerText = (v[5] * CURRENT_FACTOR).toFixed(2) + ' A';
     } else if (data.type === 'stat') {  // [assist mód 0..3, motorhiba: 0. bit bal, 1. bit jobb]
         document.querySelectorAll('.assist-btn').forEach((btn, i) => btn.classList.toggle('active', i === v[0]));
-        const fault = ['nincs', 'BAL', 'JOBB', 'BAL + JOBB'][v[1] & 3];
+        const fault = ['nincs', 'BAL', 'JOBB', 'B+J'][v[1] & 3];
         const el = document.getElementById('motor-fault');
         el.innerText = fault;
         el.style.color = v[1] ? '#f44' : '#fff';
