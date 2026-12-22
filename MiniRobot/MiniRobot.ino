@@ -11,6 +11,7 @@
 #define PAUSE_TELEMETRY 96      // 6 ticks, ~10 Hz
 #define PAUSE_BLINK 496         // 31 ticks
 #define PAUSE_POWER 192         // 12 ticks; 12 steps = 2.3 s button hold to power off
+#define LED2_FLASH 3            // LED2 flash length in ticks (48 ms)
 #define CLIFF_THR 32            // cliff sensor ADC value below this = edge
 #define ASSIST_BUMP 1           // assistMode bits (assist command: 0 = OFF, 1 = BUMP, 2 = CLIFF, 3 = ALL)
 #define ASSIST_CLIFF 2
@@ -22,8 +23,8 @@ volatile byte assistMode = 0;   // Motor Assist mode, ASSIST_* bits; OFF after p
 // sensor value indices; the ADC channels first, in the order of adcPin[] in TaskSensors
 enum { CFL, CFM, CFR, CRL, CRM, CRR, DFL, DFM, DFR, DBM, UBAT, RSOP, IARD, IRPI, MLVP, MRVP, BPL, BPR, FAULT, SENS_COUNT };
 volatile int sensorVal[SENS_COUNT]; // latest TaskSensors readings for telemetry
-Led led1(LED1);
-Led led2(LED2);                 // unused, only drives the LED2 pin low
+Led led1(LED1);                 // blinks at ~1 Hz while the scheduler runs (TaskBlink)
+Led led2(LED2);                 // flashes on every valid command from the Pi
 RotEnc_L encL;
 RotEnc_R encR;
 Adafruit_NeoPixel strip(LED_COUNT, L_DAT, NEO_GRB + NEO_KHZ800);
@@ -86,6 +87,7 @@ void TaskReceive(void *pvParameters) { // TASK: receives the JSON commands
   static char line[80]; // one command line (the longest command is about 40 characters)
   byte len = 0;
   bool tooLong = false; // the line did not fit: drop it up to the next line end
+  TickType_t flashStart = 0;
   Serial.println("Receive task: running.");
 
   while (1) {
@@ -104,6 +106,8 @@ void TaskReceive(void *pvParameters) { // TASK: receives the JSON commands
 
       DeserializationError err = deserializeJson(doc, line);
       if (err == DeserializationError::Ok) {
+        led2.on();
+        flashStart = xTaskGetTickCount();
         command = doc["cmd"].as<String>();
         Serial.print("cmd = ");
         Serial.print(command);
@@ -150,6 +154,7 @@ void TaskReceive(void *pvParameters) { // TASK: receives the JSON commands
         Serial.println(err.c_str());
       }
     }
+    if ((TickType_t)(xTaskGetTickCount() - flashStart) >= LED2_FLASH) { led2.off(); }
     pause(PAUSE_RCV);
   }
 }

@@ -150,7 +150,7 @@ A `setup()`-ban csak 15 ms-nál rövidebb `delay()` használható, mert az ütem
 | Task | Prioritás | Ütem | Stack | Feladat |
 | :--- | :---: | :---: | :---: | :--- |
 | `TaskSensors` | 3 | 96 ms | 512 | Motorok ébresztése; az összes szenzor (16 ADC-csatorna, 2 ütköző), Motor Assist, motor PWM kiadása; egyedül ez használja az ADC-t, a soros portra nem ír |
-| `TaskReceive` | 3 | 16 ms | 512 | JSON parancsok fogadása a `Serial2`-n |
+| `TaskReceive` | 3 | 16 ms | 512 | JSON parancsok fogadása a `Serial2`-n; minden hibátlan parancsnál 48 ms-ra felvillantja a LED2-t |
 | `TaskTelemetry` | 2 | 96 ms | 512 | Az összes telemetria küldése (`enc`, `cliff`, `bump`, `dist`, `pwr`); egyedül ez ír a `Serial2`-re |
 | `TaskPower` | 1 | 192 ms | 512 | Gyűrű indító effekt, bekapcsoló gomb figyelése, kikapcsolás |
 | `TaskBlink` | 1 | 496 ms | 192 | A sárga LED1 váltogatása (debug: ha villog, az ütemező fut) |

@@ -4,16 +4,16 @@
 #include <Arduino.h>
 
 // RGB LED strip (WS2812, GRB): index 0-1 onboard LEDs, 2-13 ring
-#define L_DAT 3     // strip data
-#define LED_COUNT 14
-#define LED_RIGHT 0
-#define LED_LEFT 1
-#define LED_RING_FIRST 2
-#define LED_RING 12 // number of ring LEDs
+#define L_DAT 3           // strip data
+#define LED_COUNT 14      // total number of LEDs on the strip
+#define LED_RIGHT 0       // right onboard LED index
+#define LED_LEFT 1        // left onboard LED index
+#define LED_RING_FIRST 2  // index of the first ring LED
+#define LED_RING 12       // number of ring LEDs
 
 // Yellow LEDs
-#define LED1 57
-#define LED2 58
+#define LED1 57     // PJ5, scheduler heartbeat
+#define LED2 58     // PJ6, Pi command activity
 
 // Encoders (A: interrupt, B: direction)
 #define EL_A 6      // PE6, left
