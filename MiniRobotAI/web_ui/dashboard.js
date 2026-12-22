@@ -110,6 +110,14 @@ function showSensor(data) {
     } else if (data.type === 'pwr') {  // [U_BAT, RS_OP, I_ARD, I_RPI, ML_VP, MR_VP]
         document.getElementById('cur-ard').innerText = (v[2] * CURRENT_FACTOR).toFixed(2) + ' A';
         document.getElementById('cur-rpi').innerText = (v[3] * CURRENT_FACTOR).toFixed(2) + ' A';
+        document.getElementById('cur-ml').innerText = (v[4] * CURRENT_FACTOR).toFixed(2) + ' A';
+        document.getElementById('cur-mr').innerText = (v[5] * CURRENT_FACTOR).toFixed(2) + ' A';
+    } else if (data.type === 'stat') {  // [assist mód 0..3, motorhiba: 0. bit bal, 1. bit jobb]
+        document.querySelectorAll('.assist-btn').forEach((btn, i) => btn.classList.toggle('active', i === v[0]));
+        const fault = ['nincs', 'BAL', 'JOBB', 'BAL + JOBB'][v[1] & 3];
+        const el = document.getElementById('motor-fault');
+        el.innerText = fault;
+        el.style.color = v[1] ? '#f44' : '#fff';
     } else if (data.type === 'enc') {  // [bal, jobb] kerékjeladó-számláló
         document.getElementById('enc-l').innerText = v[0];
         document.getElementById('enc-r').innerText = v[1];
@@ -183,6 +191,13 @@ function hueToHex(h) {
 function ledPreset(hex) {
     sendLed('left', hex);
     sendLed('right', hex);
+}
+
+// --- MOTOR ASSIST (0 = OFF, 1 = BUMP, 2 = CLIFF, 3 = ALL); az aktív gombot a firmware stat üzenete jelöli ---
+
+function sendAssist(mode) {
+    if (!rosConnected()) return;
+    rosTopic('/motor_assist', 'std_msgs/UInt8').publish(new ROSLIB.Message({ data: mode }));
 }
 
 // --- VÉSZLEÁLLÍTÁS (még nincs ROS-topikra kötve; a firmware "pdn" parancsára köthető) ---

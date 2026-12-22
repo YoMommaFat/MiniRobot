@@ -78,7 +78,7 @@ Ez a mappa a MiniRobot alsó szintű vezérlőjének firmware-jét tartalmazza:
 | `ML_VP` | PF0 | 69 | Bal motor áram |
 | `MR_VP` | PK4 | 81 | Jobb motor áram |
 | `U_BAT` | PF7 | 76 | Akkumulátor feszültség |
-| `RS_OP` | PF4 | 73 | Külső tápfeszültség |
+| `RS_OP` | PF4 | 73 | Külső feszültség |
 | `I_ARD` | PF6 | 75 | Arduino áram |
 | `I_RPI` | PF5 | 74 | Raspberry Pi áram |
 
@@ -168,6 +168,7 @@ A taskok közös adatai védettek: a motorparancsot a `setMotorCmd()` / `getMoto
 | `{"cmd":"mot","val":[L,R]}` | −100 … +100 | Bal és jobb motor célsebessége (a PWM az érték kétszerese, 100 = 78% kitöltés) |
 | `{"cmd":"ledL","val":szín}` | 24 bites RGB szám | Bal fedélzeti LED színe |
 | `{"cmd":"ledR","val":szín}` | 24 bites RGB szám | Jobb fedélzeti LED színe |
+| `{"cmd":"assist","val":mód}` | 0 = OFF, 1 = BUMP, 2 = CLIFF, 3 = ALL | Motor Assist mód (3.8) |
 | `{"cmd":"pdn","val":ms}` | ms | Motorok leállítása, várakozás, majd kikapcsolás |
 
 Minden parancs egy sor, `\n`-nel lezárva. A `TaskReceive` várakozás nélkül gyűjti a beérkezett bájtokat, és csak a teljes sort értelmezi; a hibás vagy 80 karakternél hosszabb sort eldobja.
@@ -183,6 +184,7 @@ A telemetria lekérdezés nélkül, a bekapcsolástól folyamatosan megy. Minden
 | `{"cmd":"bump","val":[BP_L,BP_R]}` | 0 / 1 | 96 ms |
 | `{"cmd":"dist","val":[DF_L,DF_M,DF_R,DB_M]}` | ADC (0–1023) | 96 ms |
 | `{"cmd":"pwr","val":[U_BAT,RS_OP,I_ARD,I_RPI,ML_VP,MR_VP]}` | ADC (0–1023) | 96 ms |
+| `{"cmd":"stat","val":[assist,fault]}` | Motor Assist mód (0–3); motorhiba: 0. bit bal, 1. bit jobb (`ML_FT`, `MR_FT` LOW) | 96 ms |
 
 ### 3.6 Fizikai értékek számítása (ADC → mértékegység)
 
@@ -213,7 +215,7 @@ A `TaskSensors` minden ciklusban a Pi utolsó motorparancsából (`L`, `R`) kisz
    * a bal kerék nem mehet előre, ha a bal vagy a középső első érzékelő szakadékot lát; a jobb ugyanígy a jobb vagy a középső első érzékelővel,
    * hátra ugyanígy a hátsó érzékelőkkel.
 
-Alapértelmezetten bekapcsolva (`motorAssist = true` a `MiniRobot.ino`-ban).
+A mód az `assist` paranccsal állítható: 0 = OFF, 1 = BUMP (csak ütköző), 2 = CLIFF (csak cliff), 3 = ALL. Bekapcsoláskor OFF. Az érvényes módot a `stat` üzenet jelenti.
 
 ### 3.9 Kikapcsolás
 

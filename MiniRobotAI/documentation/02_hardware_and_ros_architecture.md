@@ -16,6 +16,7 @@ A Raspberry Pi-n futó [`arduino_bridge.py`](../minirobot_bringup/minirobot_brin
 | :--- | :--- | :--- | :--- |
 | `/cmd_vel` | `geometry_msgs/msg/Twist` | Differenciálhajtás kinematikai modellje alapján a lineáris (`linear.x`) és szögsebességből (`angular.z`) bal/jobb kerék PWM számítás. | `{"cmd":"mot", "val":[L, R]}` |
 | `/led_left`, `/led_right` | `std_msgs/msg/ColorRGBA` | A 0–1 közötti színkomponensekből 24 bites `0xRRGGBB` szín; az alfát nem használja. | `{"cmd":"ledL", "val":C}`, `{"cmd":"ledR", "val":C}` |
+| `/motor_assist` | `std_msgs/msg/UInt8` | Motor Assist mód: 0 = OFF, 1 = BUMP, 2 = CLIFF, 3 = ALL. | `{"cmd":"assist", "val":M}` |
 
 A LED-szalag frissítése (`strip.show()`) a mikrovezérlőn rövid időre letiltja a megszakításokat, ilyenkor a soros porton érkező bájtok elvesznek. A híd ezért egy LED-parancs után 50 ms-ot vár a következő üzenet küldésével.
 
@@ -32,10 +33,11 @@ A LED-szalag frissítése (`strip.show()`) a mikrovezérlőn rövid időre letil
 | JSON Telemetria | Forrás Adat | ROS 2 Topik | Üzenettípus | Felhasználó / Cél |
 | :--- | :--- | :--- | :--- | :--- |
 | `"pwr"` | `val[0]` (`U_BAT`) | `/battery_state` | `sensor_msgs/msg/BatteryState` | ROS 2 szabványos akkumulátorfeszültség (`voltage` mező Voltban). |
-| `"pwr"` | `[U_BAT, RS_OP, I_ARD, I_RPI, ML_VP, MR_VP]` | `/arduino_sensors` | `std_msgs/msg/String` (JSON) | Web UI telemetria (`AKKU fesz`, `RPI áram`, `ARD áram`). |
+| `"pwr"` | `[U_BAT, RS_OP, I_ARD, I_RPI, ML_VP, MR_VP]` | `/arduino_sensors` | `std_msgs/msg/String` (JSON) | Web UI telemetria (`AKKU fesz`, `RPI áram`, `ARD áram`, `Bal motor`, `Jobb motor`). |
 | `"bump"` | `[BM_L, BM_R]` | `/arduino_sensors` | `std_msgs/msg/String` (JSON) | Web UI ütközésjelző ikonok és diagnosztika. |
 | `"cliff"` | `[6× infra érték]` | `/arduino_sensors` | `std_msgs/msg/String` (JSON) | Web UI szakadékjelzők és diagnosztika. |
 | `"dist"` | `[4× távolság érték]` | `/arduino_sensors` | `std_msgs/msg/String` (JSON) | Web UI távolságmérő sávok. |
+| `"stat"` | `[assist, fault]` | `/arduino_sensors` | `std_msgs/msg/String` (JSON) | Web UI: az érvényes Motor Assist mód (aktív gomb) és a motorhiba (0. bit bal, 1. bit jobb). |
 | `"enc"` | `[encL, encR]` | `/arduino_sensors` | `std_msgs/msg/String` (JSON) | Web UI kerékjeladó-számlálók (`L`, `R`). Az `/odom` odometria még nincs megírva. |
 
 ---
@@ -50,7 +52,7 @@ A [`web_ui/`](../web_ui/) mappában található böngészős felület ([`index.h
    * Fogadja az Ébredj gomb megnyomását.
 2. **Hardveres Műszerfal és Távirányítás (`ws://<robot_ip>:9090` – `rosbridge_websocket`):**
    * Feliratkozik az `/arduino_sensors` és `/battery_state` topikokra a szenzorok, a kerékjeladók és az akkumulátor állapotjelző csík kijelzéséhez.
-   * Mozgásparancsokat publikál a `/cmd_vel` topikra a virtuális joystick használatakor, és színt a `/led_left`, `/led_right` topikokra a LED-vezérlőkkel.
+   * Mozgásparancsokat publikál a `/cmd_vel` topikra a virtuális joystick használatakor, színt a `/led_left`, `/led_right` topikokra a LED-vezérlőkkel, és Motor Assist módot a `/motor_assist` topikra.
 
 ---
 

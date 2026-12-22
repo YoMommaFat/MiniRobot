@@ -12,13 +12,15 @@
 #define PAUSE_BLINK 496         // 31 ticks
 #define PAUSE_POWER 192         // 12 ticks; 12 steps = 2.3 s button hold to power off
 #define CLIFF_THR 32            // cliff sensor ADC value below this = edge
+#define ASSIST_BUMP 1           // assistMode bits (assist command: 0 = OFF, 1 = BUMP, 2 = CLIFF, 3 = ALL)
+#define ASSIST_CLIFF 2
 
 volatile bool shutDown = false; // set by the pdn command, starts the power-down countdown in TaskPower
 volatile int motorCmdL = 0;     // motor command from the Pi; accessed only via set/getMotorCmd (critical section)
 volatile int motorCmdR = 0;
-bool motorAssist = true;        // Motor Assist (cliff and bumper) enabled
+volatile byte assistMode = 0;   // Motor Assist mode, ASSIST_* bits; OFF after power-on
 // sensor value indices; the ADC channels first, in the order of adcPin[] in TaskSensors
-enum { CFL, CFM, CFR, CRL, CRM, CRR, DFL, DFM, DFR, DBM, UBAT, RSOP, IARD, IRPI, MLVP, MRVP, BPL, BPR, SENS_COUNT };
+enum { CFL, CFM, CFR, CRL, CRM, CRR, DFL, DFM, DFR, DBM, UBAT, RSOP, IARD, IRPI, MLVP, MRVP, BPL, BPR, FAULT, SENS_COUNT };
 volatile int sensorVal[SENS_COUNT]; // latest TaskSensors readings for telemetry
 Led led1(LED1);
 Led led2(LED2);                 // unused, only drives the LED2 pin low
@@ -125,6 +127,10 @@ void TaskReceive(void *pvParameters) { // TASK: receives the JSON commands
           Serial.print("val = "); Serial.println(color);
           strip.setPixelColor(LED_RIGHT, color); strip.show();
         }
+        else if (command == "assist") {
+          assistMode = constrain(doc["val"].as<int>(), 0, 3);
+          Serial.print("val = "); Serial.println(assistMode);
+        }
         else if (command == "pdn") {
           time = doc["val"].as<int>();
           Serial.print("val = "); Serial.println(time);
@@ -160,16 +166,18 @@ void TaskSensors(void *pvParameters) { // TASK: reads all sensors (the only ADC 
     for (byte i = 0; i < sizeof(adcPin); i++) { s[i] = analogRead(adcPin[i]); } // 16 x ~0.1 ms
     s[BPL] = digitalRead(BP_L);
     s[BPR] = digitalRead(BP_R);
+    s[FAULT] = (digitalRead(ML_FT) == LOW) | ((digitalRead(MR_FT) == LOW) << 1); // bit 0 = left, bit 1 = right driver fault
 
     getMotorCmd(L, R);
-    if (motorAssist) {
-      // bumper (front): no forward travel, rotation kept (round body): subtract the rounded-up average
-      if (((s[BPL] == BUMP_ACTIVE) || (s[BPR] == BUMP_ACTIVE)) && (L + R > 0)) {
-        int a = (L + R + 1) / 2;
-        L -= a;
-        R -= a;
-      }
-      // cliff, per wheel: the wheels are outside the sensors, so a wheel may not move toward the edge
+    byte mode = assistMode;
+    // bumper (front): no forward travel, rotation kept (round body): subtract the rounded-up average
+    if ((mode & ASSIST_BUMP) && ((s[BPL] == BUMP_ACTIVE) || (s[BPR] == BUMP_ACTIVE)) && (L + R > 0)) {
+      int a = (L + R + 1) / 2;
+      L -= a;
+      R -= a;
+    }
+    // cliff, per wheel: the wheels are outside the sensors, so a wheel may not move toward the edge
+    if (mode & ASSIST_CLIFF) {
       if ((L > 0) && ((s[CFL] < CLIFF_THR) || (s[CFM] < CLIFF_THR))) { L = 0; }
       if ((R > 0) && ((s[CFR] < CLIFF_THR) || (s[CFM] < CLIFF_THR))) { R = 0; }
       if ((L < 0) && ((s[CRL] < CLIFF_THR) || (s[CRM] < CLIFF_THR))) { L = 0; }
@@ -207,6 +215,8 @@ void TaskTelemetry(void *pvParameters) { // TASK: sends all telemetry; the only 
     sprintf(buf, "{\"cmd\":\"dist\",\"val\":[%d,%d,%d,%d]}", v[DFL], v[DFM], v[DFR], v[DBM]);
     PI_SERIAL.println(buf);
     sprintf(buf, "{\"cmd\":\"pwr\",\"val\":[%d,%d,%d,%d,%d,%d]}", v[UBAT], v[RSOP], v[IARD], v[IRPI], v[MLVP], v[MRVP]);
+    PI_SERIAL.println(buf);
+    sprintf(buf, "{\"cmd\":\"stat\",\"val\":[%d,%d]}", assistMode, v[FAULT]);
     PI_SERIAL.println(buf);
 
     pause(PAUSE_TELEMETRY);

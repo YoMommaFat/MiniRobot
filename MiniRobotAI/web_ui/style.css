@@ -450,5 +450,9 @@ progress.low { accent-color: #f00; }
 .led-presets button { width: 24px; height: 24px; padding: 0; border: 1px solid #555; border-radius: 50%; }
 .led-presets button.off { width: auto; padding: 0 6px; border-radius: 12px; background: #222; font-size: 11px; }
 
+.assist-row { display: flex; gap: 4px; justify-content: space-between; margin-bottom: 6px; }
+.assist-btn { flex: 1; padding: 4px 0; font-size: 11px; background: #222; color: #aaa; border: 1px solid #555; border-radius: 4px; }
+.assist-btn.active { background: #060; color: #fff; border-color: #0f0; }
+
 .panic-btn { background: #800; color: #fff; font-weight: bold; border: 2px solid #f00; padding: 10px 20px; border-radius: 5px; font-size: 14px; cursor: pointer; transition: 0.2s; }
 .panic-btn:hover { background: #f00; box-shadow: 0 0 20px #f00; }

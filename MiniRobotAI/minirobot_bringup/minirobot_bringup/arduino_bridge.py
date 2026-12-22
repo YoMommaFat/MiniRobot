@@ -3,7 +3,7 @@ from rclpy.node import Node
 from geometry_msgs.msg import Twist, TransformStamped
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import BatteryState
-from std_msgs.msg import ColorRGBA, String
+from std_msgs.msg import ColorRGBA, String, UInt8
 import serial
 import json
 import threading
@@ -43,6 +43,8 @@ class ArduinoBridge(Node):
         # RGB LED-ek (a színkomponensek 0..1 között, az alfát nem használjuk)
         self.create_subscription(ColorRGBA, '/led_left', lambda msg: self.set_led("ledL", msg), 10)
         self.create_subscription(ColorRGBA, '/led_right', lambda msg: self.set_led("ledR", msg), 10)
+        # Motor Assist mód: 0 = OFF, 1 = BUMP, 2 = CLIFF, 3 = ALL (a firmware a stat üzenetben jelzi vissza)
+        self.create_subscription(UInt8, '/motor_assist', lambda msg: self.send_json({"cmd": "assist", "val": msg.data}), 10)
         
         # A NeoPixel frissítése (strip.show) kb. 0,4 ms-ra letiltja az Arduino megszakításait,
         # ilyenkor a soros porton érkező bájtok elvesznek. LED-parancs után ezért várunk a következő küldéssel.
@@ -117,7 +119,7 @@ class ArduinoBridge(Node):
                     elif cmd == "enc":
                         self.process_odometry(val)
                     
-                    if cmd in ["bump", "cliff", "dist", "pwr", "enc"]:
+                    if cmd in ["bump", "cliff", "dist", "pwr", "enc", "stat"]:
                         msg = String()
                         msg.data = json.dumps({"type": cmd, "val": val})
                         self.sensor_pub.publish(msg)

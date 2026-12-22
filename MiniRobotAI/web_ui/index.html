@@ -62,7 +62,10 @@
                 </div>
                 <div style="color: #aaa;">
                     RPI áram: <span id="cur-rpi" style="color: #fff;">-- A</span><br>
-                    ARD áram: <span id="cur-ard" style="color: #fff;">-- A</span>
+                    ARD áram: <span id="cur-ard" style="color: #fff;">-- A</span><br>
+                    Bal motor: <span id="cur-ml" style="color: #fff;">-- A</span><br>
+                    Jobb motor: <span id="cur-mr" style="color: #fff;">-- A</span><br>
+                    Motorhiba: <span id="motor-fault" style="color: #fff;">--</span>
                 </div>
             </div>
             <div class="sensor-map">
@@ -109,6 +112,12 @@
                     <button style="background:#fff" onclick="ledPreset('#ffffff')"></button>
                     <button class="off" onclick="ledPreset('#000000')">KI</button>
                 </div>
+            </div>
+            <div class="assist-row">
+                <button class="assist-btn" onclick="sendAssist(0)">OFF</button>
+                <button class="assist-btn" onclick="sendAssist(1)">BUMP</button>
+                <button class="assist-btn" onclick="sendAssist(2)">CLIFF</button>
+                <button class="assist-btn" onclick="sendAssist(3)">ALL</button>
             </div>
             <button class="panic-btn" onclick="sendPanic()">VÉSZLEÁLLÍTÁS</button>
         </div>
