@@ -7,12 +7,15 @@ let emotionsActive = false;
 let rosbridge = null;
 let rosTopics = {};     // a rosbridge-kapcsolathoz tartozó topikok; új kapcsolatnál újak kellenek
 let joyManager = null;
+let joyTwist = null;    // a lenyomott joystick aktuális [lineáris, szög] sebessége
+let joyTimer = null;    // újraküldés, amíg a joystick le van nyomva
 
 const CLIFF_THR = 32;                   // a firmware CLIFF_THR értéke: ez alatt szakadék van
 const CURRENT_FACTOR = 2.56 / 1023.0;   // ADC lépés -> amper (2,56 V referencia, 10 bit, 1 A = 1 V)
 const BATT_MIN = 6.6, BATT_MAX = 8.4;   // 2 cellás Li-ion akku, V
 const MAX_SPEED = 0.35;                 // joystick: m/s
 const MAX_TURN = 1.0;                   // joystick: rad/s
+const JOY_REPEAT_MS = 100;              // lenyomott joystick: a bridge 500 ms /cmd_vel nélkül megállítja a robotot
 
 // --- PANELEK (🎭 és ⚙️) ---
 
@@ -131,6 +134,7 @@ function setupJoystick() {
         joyManager.destroy();
         joyManager = null;
     }
+    joyStop();
     // A műszerfal kinyílása (CSS-átmenet) után rajzoljuk, hogy a nipple.js a végleges méretekkel számoljon
     setTimeout(() => {
         const zone = document.getElementById('joystick-zone');
@@ -139,11 +143,22 @@ function setupJoystick() {
         });
         joyManager.on('move', (evt, data) => {
             const force = data.distance / 50;
-            sendTwist(Math.sin(data.angle.radian) * force * MAX_SPEED,
-                      -Math.cos(data.angle.radian) * force * MAX_TURN);
+            joyTwist = [Math.sin(data.angle.radian) * force * MAX_SPEED,
+                        -Math.cos(data.angle.radian) * force * MAX_TURN];
+            sendTwist(...joyTwist);
+            if (!joyTimer) joyTimer = setInterval(() => { if (joyTwist) sendTwist(...joyTwist); }, JOY_REPEAT_MS);
         });
-        joyManager.on('end', () => sendTwist(0, 0));
+        joyManager.on('end', () => {
+            joyStop();
+            sendTwist(0, 0);
+        });
     }, 550);
+}
+
+function joyStop() {
+    clearInterval(joyTimer);
+    joyTimer = null;
+    joyTwist = null;
 }
 
 function sendTwist(linear, angular) {

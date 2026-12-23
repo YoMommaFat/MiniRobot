@@ -55,6 +55,7 @@
 #define RS_OP 73    // A4  - external voltage
 #define I_ARD 75    // A6  - Arduino current
 #define I_RPI 74    // A5  - Raspberry Pi current
+#define UBAT_FULL_MV 15360  // U_BAT at ADC 1023 (2.56 V reference, 1/6 divider)
 
 // Motor drivers (DRV8801)
 #define MOTOR_L 0   // left motor index for setMotorPwm()

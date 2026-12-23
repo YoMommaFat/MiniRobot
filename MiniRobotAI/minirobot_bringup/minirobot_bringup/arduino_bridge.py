@@ -50,6 +50,12 @@ class ArduinoBridge(Node):
         # ilyenkor a soros porton érkező bájtok elvesznek. LED-parancs után ezért várunk a következő küldéssel.
         self.led_guard_until = 0.0
 
+        # Motorparancs: 200 ms-onként újraküldjük (a firmware 500 ms csend után megállítja a motorokat),
+        # és 0 lesz, ha 500 ms-ig nem jön /cmd_vel (lefagyott böngésző, megszakadt WiFi)
+        self.last_mot = [0, 0]
+        self.last_cmd_vel = 0.0
+        self.create_timer(0.2, self.resend_mot)
+
         # --- Internal State ---
         self.last_x = 0.0
         self.last_y = 0.0
@@ -80,8 +86,14 @@ class ArduinoBridge(Node):
         pwm_r = max(min(pwm_r, 100), -100)
         
         # 4. Send JSON to Arduino
-        payload = {"cmd": "mot", "val": [pwm_l, pwm_r]}
-        self.send_json(payload)
+        self.last_mot = [pwm_l, pwm_r]
+        self.last_cmd_vel = time.monotonic()
+        self.send_json({"cmd": "mot", "val": self.last_mot})
+
+    def resend_mot(self):
+        if time.monotonic() - self.last_cmd_vel > 0.5:
+            self.last_mot = [0, 0]
+        self.send_json({"cmd": "mot", "val": self.last_mot})
 
     def set_led(self, cmd, msg):
         """ColorRGBA -> a firmware 24 bites 0xRRGGBB színe."""

@@ -14,7 +14,7 @@ A Raspberry Pi-n futó [`arduino_bridge.py`](../minirobot_bringup/minirobot_brin
 
 | ROS 2 Topik | Üzenettípus | Transzformáció | JSON Parancs |
 | :--- | :--- | :--- | :--- |
-| `/cmd_vel` | `geometry_msgs/msg/Twist` | Differenciálhajtás kinematikai modellje alapján a lineáris (`linear.x`) és szögsebességből (`angular.z`) bal/jobb kerék PWM számítás. | `{"cmd":"mot", "val":[L, R]}` |
+| `/cmd_vel` | `geometry_msgs/msg/Twist` | Differenciálhajtás kinematikai modellje alapján a lineáris (`linear.x`) és szögsebességből (`angular.z`) bal/jobb kerék PWM számítás. Az utolsó parancsot 200 ms-onként újraküldi; ha 500 ms-ig nem jön `/cmd_vel`, 0-t küld. | `{"cmd":"mot", "val":[L, R]}` |
 | `/led_left`, `/led_right` | `std_msgs/msg/ColorRGBA` | A 0–1 közötti színkomponensekből 24 bites `0xRRGGBB` szín; az alfát nem használja. | `{"cmd":"ledL", "val":C}`, `{"cmd":"ledR", "val":C}` |
 | `/motor_assist` | `std_msgs/msg/UInt8` | Motor Assist mód: 0 = OFF, 1 = BUMP, 2 = CLIFF, 3 = ALL. | `{"cmd":"assist", "val":M}` |
 
@@ -52,7 +52,7 @@ A [`web_ui/`](../web_ui/) mappában található böngészős felület ([`index.h
    * Fogadja az Ébredj gomb megnyomását.
 2. **Hardveres Műszerfal és Távirányítás (`ws://<robot_ip>:9090` – `rosbridge_websocket`):**
    * Feliratkozik az `/arduino_sensors` és `/battery_state` topikokra a szenzorok, a kerékjeladók és az akkumulátor állapotjelző csík kijelzéséhez.
-   * Mozgásparancsokat publikál a `/cmd_vel` topikra a virtuális joystick használatakor, színt a `/led_left`, `/led_right` topikokra a LED-vezérlőkkel, és Motor Assist módot a `/motor_assist` topikra.
+   * Mozgásparancsokat publikál a `/cmd_vel` topikra a virtuális joystick használatakor (lenyomva tartva 100 ms-onként), színt a `/led_left`, `/led_right` topikokra a LED-vezérlőkkel, és Motor Assist módot a `/motor_assist` topikra.
 
 ---
 

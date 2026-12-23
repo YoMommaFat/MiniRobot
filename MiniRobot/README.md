@@ -165,11 +165,13 @@ A taskok közös adatai védettek: a motorparancsot a `setMotorCmd()` / `getMoto
 
 | Parancs | Érték | Hatás |
 | :--- | :--- | :--- |
-| `{"cmd":"mot","val":[L,R]}` | −100 … +100 | Bal és jobb motor célsebessége (a PWM az érték kétszerese, 100 = 78% kitöltés) |
+| `{"cmd":"mot","val":[L,R]}` | −100 … +100 | Bal és jobb motor célsebessége; 100 = `MOTOR_MV` (6 V) a motoron: a kitöltést a `TaskSensors` a mért akkufeszültséghez igazítja (teli akkun kb. 71%); ha a mérés 6 V alatti (érzékelőhiba), a motorok állnak. PWM: 31,4 kHz (a `motorInit()` állítja a Timer2 és Timer4 előosztóját 1-re) |
 | `{"cmd":"ledL","val":szín}` | 24 bites RGB szám | Bal fedélzeti LED színe |
 | `{"cmd":"ledR","val":szín}` | 24 bites RGB szám | Jobb fedélzeti LED színe |
 | `{"cmd":"assist","val":mód}` | 0 = OFF, 1 = BUMP, 2 = CLIFF, 3 = ALL | Motor Assist mód (3.8) |
 | `{"cmd":"pdn","val":ms}` | ms | Motorok leállítása, várakozás, majd kikapcsolás |
+
+Ha 500 ms-ig (`MOT_TIMEOUT`) nem érkezik `mot` parancs, a motorok megállnak; a bridge ezért 200 ms-onként újraküldi az utolsót. Új `mot` parancsra a motorok azonnal újra mennek.
 
 Minden parancs egy sor, `\n`-nel lezárva. A `TaskReceive` várakozás nélkül gyűjti a beérkezett bájtokat, és csak a teljes sort értelmezi; a hibás vagy 80 karakternél hosszabb sort eldobja.
 
@@ -373,3 +375,11 @@ Mentés után: *Tools → Reload Board Data*. A MegaCore frissítésekor a bejeg
 * Sikertelen feltöltés esetén elég újra elindítani; a bootloader és a meglévő program megmarad.
 * **`upload.bat`:** ugyanazzal az `avrdude`-paranccsal tölt fel, mint az IDE, de sikertelen kísérletnél legfeljebb tízszer újrapróbálja. A legutóbb fordított `.hex`-et tölti fel, ezért előtte **Sketch → Verify/Compile** kell. A build mappa útvonala a fájlban van; ha a sketch mappája változik, át kell írni.
 * **Debug konzol:** `http://192.168.1.10/home.html` → **µC Console**, 115200 baud. A **Reset µC** gomb újraindítja a robotot.
+
+---
+
+## 6. TODO
+
+* **Akku alulfeszültség-védelem:** `U_BAT` néhány másodperces átlaga alapján két szint: figyelmeztetés 3,4 V/cella alatt (a Pi és a műszerfal felé), lekapcsolás 3,2 V/cella alatt 5 s után. A határok az akku típusától függnek (LiPo vagy Li-ion, ellenőrizendő).
+* **Leállítás gombbal és alacsony akkufeszültségnél, közös folyamattal:** a kiváltó ok a gomb 2,3 s-os nyomva tartása (a piros gyűrű-visszaszámlálás vége) vagy a tartósan alacsony `U_BAT`; a firmware „leállok” üzenetet küld, a bridge `shutdown`-t ad a Pi-nek; X másodperc várakozás, közben a gyűrű „leállás folyamatban” animációt mutat; végül `mainPowerOff()`. Az X fix idő: a Pi leállási ideje (egyszer lemérni) plusz tartalék, várhatóan 20–30 s.
+* **Árammérés (`I_ARD`, `I_RPI`):** a mostani mérőerősítő telítődik (mindig 1023), hardveres javítás kell (pl. INA180 / INA219); utána a 3.6 képlete is.

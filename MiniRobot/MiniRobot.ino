@@ -12,13 +12,15 @@
 #define PAUSE_BLINK 496         // 31 ticks
 #define PAUSE_POWER 192         // 12 ticks; 12 steps = 2.3 s button hold to power off
 #define LED2_FLASH 3            // LED2 flash length in ticks (48 ms)
+#define MOT_TIMEOUT 500         // ms without a mot command: motors stop (the bridge resends every 200 ms)
 #define CLIFF_THR 32            // cliff sensor ADC value below this = edge
 #define ASSIST_BUMP 1           // assistMode bits (assist command: 0 = OFF, 1 = BUMP, 2 = CLIFF, 3 = ALL)
 #define ASSIST_CLIFF 2
 
 volatile bool shutDown = false; // set by the pdn command, starts the power-down countdown in TaskPower
-volatile int motorCmdL = 0;     // motor command from the Pi; accessed only via set/getMotorCmd (critical section)
+volatile int motorCmdL = 0;     // motor command from the Pi; accessed only via set/getMotorCmd
 volatile int motorCmdR = 0;
+volatile TickType_t motorCmdTick = 0; // tick of the last motor command
 volatile byte assistMode = 0;   // Motor Assist mode, ASSIST_* bits; OFF after power-on
 // sensor value indices; the ADC channels first, in the order of adcPin[] in TaskSensors
 enum { CFL, CFM, CFR, CRL, CRM, CRR, DFL, DFM, DFR, DBM, UBAT, RSOP, IARD, IRPI, MLVP, MRVP, BPL, BPR, FAULT, SENS_COUNT };
@@ -30,14 +32,22 @@ RotEnc_R encR;
 Adafruit_NeoPixel strip(LED_COUNT, L_DAT, NEO_GRB + NEO_KHZ800);
 
 void setMotorCmd(int left, int right) { // store the motor command from the Pi (both motors at once)
+  TickType_t now = xTaskGetTickCount();
   ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
     motorCmdL = left;
     motorCmdR = right;
+    motorCmdTick = now;
   }
 }
 
-void getMotorCmd(int &left, int &right) { // read the stored motor command (both motors at once)
+void getMotorCmd(int &left, int &right) { // read the stored motor command; 0 after MOT_TIMEOUT without a new one
+  TickType_t now = xTaskGetTickCount();
   ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+    // signed: a command stored after "now" was taken gives a negative age, i.e. fresh
+    if ((int16_t)(now - motorCmdTick) >= MOT_TIMEOUT / portTICK_PERIOD_MS) {
+      motorCmdL = 0; // cleared, so the tick counter wrap cannot bring back an old command
+      motorCmdR = 0;
+    }
     left = motorCmdL;
     right = motorCmdR;
   }
@@ -82,6 +92,7 @@ void TaskReceive(void *pvParameters) { // TASK: receives the JSON commands
   (void) pvParameters;
   long color;
   int pwmL, pwmR, time;
+  int lastL = 0, lastR = 0; // last printed mot command
   String command;
   StaticJsonDocument<100> doc;
   static char line[80]; // one command line (the longest command is about 40 characters)
@@ -109,15 +120,21 @@ void TaskReceive(void *pvParameters) { // TASK: receives the JSON commands
         led2.on();
         flashStart = xTaskGetTickCount();
         command = doc["cmd"].as<String>();
-        Serial.print("cmd = ");
-        Serial.print(command);
-        Serial.print(", ");
+        if (command != "mot") { // mot is printed below, only when it changes
+          Serial.print("cmd = ");
+          Serial.print(command);
+          Serial.print(", ");
+        }
         if (command == "mot") {
           pwmL = doc["val"][0].as<int>();
           pwmR = doc["val"][1].as<int>();
-          Serial.print("val = "); Serial.print(pwmL);
-          Serial.print(", "); Serial.println(pwmR);
-          pwmL = constrain(pwmL, -100, 100); // the Pi sends ±100 too; 100 = PWM 200 (78%)
+          if ((pwmL != lastL) || (pwmR != lastR)) { // the bridge resends it every 200 ms
+            Serial.print("cmd = mot, val = "); Serial.print(pwmL);
+            Serial.print(", "); Serial.println(pwmR);
+            lastL = pwmL;
+            lastR = pwmR;
+          }
+          pwmL = constrain(pwmL, -100, 100); // the Pi sends ±100 too; 100 = MOTOR_MV on the motor
           pwmR = constrain(pwmR, -100, 100);
           setMotorCmd(pwmL, pwmR);
         }
@@ -188,8 +205,9 @@ void TaskSensors(void *pvParameters) { // TASK: reads all sensors (the only ADC 
       if ((L < 0) && ((s[CRL] < CLIFF_THR) || (s[CRM] < CLIFF_THR))) { L = 0; }
       if ((R < 0) && ((s[CRR] < CLIFF_THR) || (s[CRM] < CLIFF_THR))) { R = 0; }
     }
-    setMotorPwm(MOTOR_L, L);
-    setMotorPwm(MOTOR_R, R);
+    int dutyMax = motorDutyMax(s[UBAT]); // command 100 = MOTOR_MV on the motor at the present battery voltage
+    setMotorPwm(MOTOR_L, L * dutyMax / 100);
+    setMotorPwm(MOTOR_R, R * dutyMax / 100);
 
     // only stored here; TaskTelemetry sends it, so this task never waits for the serial port
     for (byte i = 0; i < SENS_COUNT; i++) { sensorVal[i] = s[i]; }

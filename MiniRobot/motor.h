@@ -6,7 +6,10 @@
 #include "hal.h"
 
 void motorInit(); // set up the motor pins
-void setMotorPwm(int motor_no, int phase_pwm); // -100..100: sign = direction, PWM = 2 x value
+#define MOTOR_MV 6000 // motor rated voltage: the PWM duty is scaled to the battery so the motor never gets more
+
+void setMotorPwm(int motor_no, int duty); // -255..255: sign = direction
+int motorDutyMax(int ubatAdc); // duty (0..255) that gives MOTOR_MV on the motor at this U_BAT reading; 0 if implausible
 
 void motorSleep(); // PWM 0, drivers to sleep
 void motorWake(); // PWM 0, drivers awake

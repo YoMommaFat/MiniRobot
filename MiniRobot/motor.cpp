@@ -22,14 +22,22 @@ void motorInit() {
   pinMode(MR_SL, OUTPUT);
   pinMode(MR_FT, INPUT_PULLUP); // DRV8801 nFAULT: open drain, no pull-up on the PCB; LOW = fault
 
+  TCCR2B = (TCCR2B & 0xF8) | 0x01; // Timer2 (ML_EN) prescaler 1: 31.4 kHz PWM
+  TCCR4B = (TCCR4B & 0xF8) | 0x01; // Timer4 (MR_EN) prescaler 1: 31.4 kHz PWM
   motorSleep(); // motors disabled, PWM at stop
 }
 
-void setMotorPwm(int motor_no, int phase_pwm) {
-  phase_pwm = (motor_no == MOTOR_R) ? phase_pwm : -phase_pwm; // the motors are mounted mirrored: invert the left one
-  if (phase_pwm < 0) { digitalWrite(phase[motor_no], HIGH); }
+void setMotorPwm(int motor_no, int duty) {
+  duty = (motor_no == MOTOR_R) ? duty : -duty; // the motors are mounted mirrored: invert the left one
+  if (duty < 0) { digitalWrite(phase[motor_no], HIGH); }
   else { digitalWrite(phase[motor_no], LOW); }
-  analogWrite(enable[motor_no], abs(phase_pwm)*2); // 490 Hz (Timer2/Timer4, audible); the DRV8801 handles up to 100 kHz
+  analogWrite(enable[motor_no], min(abs(duty), 255)); // 31.4 kHz, set in motorInit()
+}
+
+int motorDutyMax(int ubatAdc) {
+  long ubat = (long)ubatAdc * UBAT_FULL_MV / 1023; // battery voltage in mV
+  if (ubat < MOTOR_MV) { return 0; } // implausible reading (sensor fault): motors stop
+  return 255L * MOTOR_MV / ubat;
 }
 
 void motorSleep() {
