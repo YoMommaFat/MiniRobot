@@ -8,14 +8,17 @@ let rosbridge = null;
 let rosTopics = {};     // a rosbridge-kapcsolathoz tartozó topikok; új kapcsolatnál újak kellenek
 let joyManager = null;
 let joyTwist = null;    // a lenyomott joystick aktuális [lineáris, szög] sebessége
-let joyTimer = null;    // újraküldés, amíg a joystick le van nyomva
+let joySent = null;     // a legutóbb elküldött [lineáris, szög] sebesség
+let joySentAt = 0;      // a legutóbbi küldés ideje, ms
+let joyTimer = null;    // küldés, amíg a joystick le van nyomva
 
 const CLIFF_THR = 32;                   // a firmware CLIFF_THR értéke: ez alatt szakadék van
 const CURRENT_FACTOR = 2.56 / 1023.0;   // ADC lépés -> amper (2,56 V referencia, 10 bit, 1 A = 1 V)
 const BATT_MIN = 6.6, BATT_MAX = 8.4;   // 2 cellás Li-ion akku, V
 const MAX_SPEED = 0.25;                 // joystick: m/s (a firmware kereksebesség-korlátja)
 const MAX_TURN = 1.0;                   // joystick: rad/s
-const JOY_REPEAT_MS = 100;              // lenyomott joystick: a bridge 500 ms /cmd_vel nélkül megállítja a robotot
+const JOY_SEND_MS = 50;                 // joystick: legfeljebb 50 ms-onként egy /cmd_vel (a bridge is ennyit küld tovább)
+const JOY_KEEPALIVE_MS = 200;           // változatlan állás: ismétlés, a bridge 500 ms /cmd_vel nélkül megállítja a robotot
 
 // --- PANELEK (🎭 és ⚙️) ---
 
@@ -143,10 +146,13 @@ function setupJoystick() {
         });
         joyManager.on('move', (evt, data) => {
             const force = data.distance / 50;
-            joyTwist = [Math.sin(data.angle.radian) * force * MAX_SPEED,
-                        -Math.cos(data.angle.radian) * force * MAX_TURN];
-            sendTwist(...joyTwist);
-            if (!joyTimer) joyTimer = setInterval(() => { if (joyTwist) sendTwist(...joyTwist); }, JOY_REPEAT_MS);
+            // kerekítve (1 mm/s, 0,01 rad/s), hogy az apró elmozdulás ne számítson változásnak
+            joyTwist = [Math.round(Math.sin(data.angle.radian) * force * MAX_SPEED * 1000) / 1000,
+                        Math.round(-Math.cos(data.angle.radian) * force * MAX_TURN * 100) / 100];
+            if (!joyTimer) {  // az első mozdulat azonnal megy, utána az időzítő küld
+                joyTick();
+                joyTimer = setInterval(joyTick, JOY_SEND_MS);
+            }
         });
         joyManager.on('end', () => {
             joyStop();
@@ -155,10 +161,23 @@ function setupJoystick() {
     }, 550);
 }
 
+// A move esemény (képfrissítésenként) csak eltárolja az állást; innen megy ki, ha változott, vagy ismétlésként
+function joyTick() {
+    if (!joyTwist) return;
+    const now = performance.now();
+    const changed = !joySent || joyTwist[0] !== joySent[0] || joyTwist[1] !== joySent[1];
+    if (changed || now - joySentAt >= JOY_KEEPALIVE_MS) {
+        sendTwist(...joyTwist);
+        joySent = joyTwist;
+        joySentAt = now;
+    }
+}
+
 function joyStop() {
     clearInterval(joyTimer);
     joyTimer = null;
     joyTwist = null;
+    joySent = null;
 }
 
 function sendTwist(linear, angular) {

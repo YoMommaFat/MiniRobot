@@ -149,8 +149,8 @@ A `setup()`-ban csak 15 ms-nál rövidebb `delay()` használható, mert az ütem
 
 | Task | Prioritás | Ütem | Stack | Feladat |
 | :--- | :---: | :---: | :---: | :--- |
-| `TaskSensors` | 3 | 96 ms | 512 | Az összes szenzor (16 ADC-csatorna, 2 ütköző), Motor Assist, a motorok célértéke és az akkuhoz igazított kitöltés; egyedül ez használja az ADC-t, a soros portra nem ír |
-| `TaskMotor` | 3 | 16 ms | 384 | Motorok ébresztése; rámpa a célsebességen (`RAMP_STEP` = 12 mm/s / 16 ms, 0 → 250 mm/s kb. 340 ms alatt); kerékenkénti sebességszabályozás: előrecsatolás + PI, a sebesség az utolsó 64 ms enkóderimpulzusaiból; motor PWM kiadása |
+| `TaskSensors` | 3 | 96 ms | 512 | Az összes szenzor (16 ADC-csatorna, 2 ütköző, motorhiba-jelek); egyedül ez használja az ADC-t, a soros portra nem ír |
+| `TaskMotor` | 3 | 16 ms | 448 | Motorok ébresztése; a Pi parancsa Motor Assisttal (3.8) és az akkuhoz igazított kitöltéssel; rámpa a célsebességen (`RAMP_STEP` = 12 mm/s / 16 ms, 0 → 250 mm/s kb. 340 ms alatt); kerékenkénti sebességszabályozás: előrecsatolás + PI, a sebesség az utolsó 64 ms enkóderimpulzusaiból; motor PWM kiadása |
 | `TaskReceive` | 3 | 16 ms | 512 | JSON parancsok fogadása a `Serial2`-n; minden hibátlan parancsnál 48 ms-ra felvillantja a LED2-t |
 | `TaskTelemetry` | 2 | 96 ms | 512 | Az összes telemetria küldése (`enc`, `cliff`, `bump`, `dist`, `pwr`); egyedül ez ír a `Serial2`-re |
 | `TaskPower` | 1 | 192 ms | 512 | Gyűrű indító effekt, bekapcsoló gomb figyelése, kikapcsolás |
@@ -160,7 +160,7 @@ A prioritás 1–3 lehet: a feilipu FreeRTOS-ban `configMAX_PRIORITIES` = 4 (a 0
 
 Késleltetés a taskokban: `pause(ms)` (`vTaskDelay`, lefelé kerekítve tickre, legalább 1 tick).
 
-A taskok közös adatai védettek: a motorparancsot a `setMotorCmd()` / `getMotorCmd()`, a motor célértékét és kitöltését a `setMotorTarget()` / `getMotorTarget()` együtt írja és olvassa, a `sensorVal` tömböt a telemetria egyben másolja ki, mindkettőt `ATOMIC_BLOCK`-ban; az enkóder-számlálót a `getCnt()` interrupt nélkül olvassa ki; az ADC-t csak a `TaskSensors` használja.
+A taskok közös adatai védettek: a motorparancsot a `setMotorCmd()` / `getMotorCmd()` együtt írja és olvassa, a `sensorVal` tömböt a `TaskSensors` egyben írja, a `TaskMotor` és a telemetria egyben másolja ki, mindezt `ATOMIC_BLOCK`-ban; az enkóder-számlálót a `getCnt()` interrupt nélkül olvassa ki; az ADC-t csak a `TaskSensors` használja.
 
 ### 3.4 Parancsok (Raspberry Pi → mikrovezérlő, `Serial2`)
 
@@ -211,7 +211,7 @@ Mindkét áramméréskor 1 A áram 1 V-ot ad az ADC bemenetén. A 2S LiPo tartom
 
 ### 3.8 Motor Assist
 
-A `TaskSensors` minden ciklusban a Pi utolsó motorparancsából (`L`, `R`) kiszámolja, mit adjon ki a motorokra. A tárolt parancsot nem írja át: ha az akadály vagy a szakadék eltűnik, a Pi utolsó parancsa újra érvényes.
+A `TaskMotor` minden ciklusban (16 ms) a Pi utolsó motorparancsából (`L`, `R`) és a `TaskSensors` legutóbbi méréséből kiszámolja, mit adjon ki a motorokra. A tárolt parancsot nem írja át: ha az akadály vagy a szakadék eltűnik, a Pi utolsó parancsa újra érvényes.
 
 1. **Ütköző** (bármelyik jelez, `BUMP_ACTIVE`): a robot nem haladhat előre, de helyben foroghat, mert kerek. Ha `L + R > 0`, mindkét kerékből levonja az átlagukat; a különbségük, vagyis a forgás megmarad. Például 30, 70 (előre-balra ív) helyett −20, 20 (helyben balra fordul).
 2. **Cliff**, kerekenként (`CLIFF_THR` = 32 alatt szakadék): a kerék messzebb van a középponttól, mint az érzékelő, ezért a perem oldalán lévő kerék forgás közben sem mozdulhat a perem felé.

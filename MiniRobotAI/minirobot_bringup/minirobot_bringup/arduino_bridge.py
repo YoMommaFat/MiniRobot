@@ -45,15 +45,18 @@ class ArduinoBridge(Node):
         # Motor Assist mód: 0 = OFF, 1 = BUMP, 2 = CLIFF, 3 = ALL (a firmware a stat üzenetben jelzi vissza)
         self.create_subscription(UInt8, '/motor_assist', lambda msg: self.send_json({"cmd": "assist", "val": msg.data}), 10)
         
-        # A NeoPixel frissítése (strip.show) kb. 0,4 ms-ra letiltja az Arduino megszakításait,
-        # ilyenkor a soros porton érkező bájtok elvesznek. LED-parancs után ezért várunk a következő küldéssel.
-        self.led_guard_until = 0.0
+        # The Arduino empties its 64-byte RX buffer only every 16 ms and strip.show() blocks interrupts: keep a gap between messages
+        self.SEND_GAP = 0.05
+        self.send_ok_at = 0.0
 
         # Motorparancs: 200 ms-onként újraküldjük (a firmware 500 ms csend után megállítja a motorokat),
         # és 0 lesz, ha 500 ms-ig nem jön /cmd_vel (lefagyott böngésző, megszakadt WiFi)
         self.last_mot = [0, 0]
         self.last_cmd_vel = 0.0
         self.create_timer(0.2, self.resend_mot)
+        # only the latest /cmd_vel is sent, as soon as the gap allows
+        self.mot_pending = False
+        self.create_timer(0.01, self.send_pending_mot)
 
         # --- Internal State ---
         self.last_x = 0.0
@@ -80,29 +83,35 @@ class ArduinoBridge(Node):
         mms_l = max(min(int(v_left * 1000), self.max_wheel_mms), -self.max_wheel_mms)
         mms_r = max(min(int(v_right * 1000), self.max_wheel_mms), -self.max_wheel_mms)
 
-        # 3. Send JSON to Arduino
+        # 3. Stored; send_pending_mot() sends it when the serial gap allows
         self.last_mot = [mms_l, mms_r]
         self.last_cmd_vel = time.monotonic()
-        self.send_json({"cmd": "mot", "val": self.last_mot})
+        self.mot_pending = True
+
+    def send_pending_mot(self):
+        if self.mot_pending and time.monotonic() >= self.send_ok_at:
+            self.mot_pending = False
+            self.send_json({"cmd": "mot", "val": self.last_mot})
 
     def resend_mot(self):
         if time.monotonic() - self.last_cmd_vel > 0.5:
             self.last_mot = [0, 0]
+        self.mot_pending = False
         self.send_json({"cmd": "mot", "val": self.last_mot})
 
     def set_led(self, cmd, msg):
         """ColorRGBA -> a firmware 24 bites 0xRRGGBB színe."""
         r, g, b = (max(0, min(255, round(c * 255))) for c in (msg.r, msg.g, msg.b))
         self.send_json({"cmd": cmd, "val": (r << 16) | (g << 8) | b})
-        self.led_guard_until = time.monotonic() + 0.05  # a firmware fogadó taszkja 20 ms-onként ébred, utána feldolgozás + strip.show
 
     def send_json(self, data):
-        wait = self.led_guard_until - time.monotonic()
+        wait = self.send_ok_at - time.monotonic()
         if wait > 0:
             time.sleep(wait)
+        self.send_ok_at = time.monotonic() + self.SEND_GAP
         if self.ser and self.ser.is_open:
             try:
-                line = json.dumps(data) + "\n"
+                line = json.dumps(data, separators=(',', ':')) + "\n"  # no spaces: shorter message
                 self.ser.write(line.encode('utf-8'))
             except Exception as e:
                 self.get_logger().warn(f"Failed to send serial data: {e}")

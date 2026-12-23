@@ -18,7 +18,7 @@ A Raspberry Pi-n futó [`arduino_bridge.py`](../minirobot_bringup/minirobot_brin
 | `/led_left`, `/led_right` | `std_msgs/msg/ColorRGBA` | A 0–1 közötti színkomponensekből 24 bites `0xRRGGBB` szín; az alfát nem használja. | `{"cmd":"ledL", "val":C}`, `{"cmd":"ledR", "val":C}` |
 | `/motor_assist` | `std_msgs/msg/UInt8` | Motor Assist mód: 0 = OFF, 1 = BUMP, 2 = CLIFF, 3 = ALL. | `{"cmd":"assist", "val":M}` |
 
-A LED-szalag frissítése (`strip.show()`) a mikrovezérlőn rövid időre letiltja a megszakításokat, ilyenkor a soros porton érkező bájtok elvesznek. A híd ezért egy LED-parancs után 50 ms-ot vár a következő üzenet küldésével.
+Az Arduino a 64 bájtos soros vevőpufferét 16 ms-onként üríti, a LED-szalag frissítése (`strip.show()`) pedig rövid időre letiltja a megszakításokat. A híd ezért két üzenet között legalább 50 ms-ot vár, és a `/cmd_vel` üzenetek közül mindig csak a legutolsót küldi tovább. Az üzenetek szóközök nélküli JSON-ként mennek.
 
 ### Kinematikai Paraméterek (`arduino_bridge.py`)
 * **Keréksugár (`wheel_radius`):** `0.020 m` (20 mm, átmérő: 40 mm)
@@ -52,7 +52,7 @@ A [`web_ui/`](../web_ui/) mappában található böngészős felület ([`index.h
    * Fogadja az Ébredj gomb megnyomását.
 2. **Hardveres Műszerfal és Távirányítás (`ws://<robot_ip>:9090` – `rosbridge_websocket`):**
    * Feliratkozik az `/arduino_sensors` és `/battery_state` topikokra a szenzorok, a kerékjeladók és az akkumulátor állapotjelző csík kijelzéséhez.
-   * Mozgásparancsokat publikál a `/cmd_vel` topikra a virtuális joystick használatakor (lenyomva tartva 100 ms-onként), színt a `/led_left`, `/led_right` topikokra a LED-vezérlőkkel, és Motor Assist módot a `/motor_assist` topikra.
+   * Mozgásparancsokat publikál a `/cmd_vel` topikra a virtuális joystick használatakor (mozgatás közben legfeljebb 50 ms-onként, változatlan állásban 200 ms-onként), színt a `/led_left`, `/led_right` topikokra a LED-vezérlőkkel, és Motor Assist módot a `/motor_assist` topikra.
 
 ---
 
