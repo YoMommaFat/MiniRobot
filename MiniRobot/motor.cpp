@@ -3,6 +3,11 @@
 
 volatile long RotEnc_L::cntr = 0; // static members must be defined once in a .cpp
 volatile long RotEnc_R::cntr = 0;
+volatile byte RotEnc_L::state = 0;
+volatile byte RotEnc_R::state = 0;
+
+// quadrature decoding, index = old state x 4 + new state (state = A x 2 + B): count change, 0 = no move or invalid
+static const int8_t QDEC[16] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
 
 static const byte enable[] = {ML_EN, MR_EN}; // indexed by MOTOR_L / MOTOR_R
 static const byte phase[] = {ML_PH, MR_PH};
@@ -76,15 +81,19 @@ void slowDecayLow() {
   digitalWrite(MR_M2, LOW);
 }
 
-// Encoders: on A's rising edge the level of B gives the direction
+// Encoders: both edges of A and B (4x); the state change gives the direction
 void RotEnc_L::ISRread() {
-  digitalRead(EL_B) ? cntr-- : cntr++;
+  byte now = (digitalRead(EL_A) << 1) | digitalRead(EL_B);
+  cntr += QDEC[(state << 2) | now];
+  state = now;
 }
 
 void RotEnc_L::begin() {
   pinMode(EL_A, INPUT_PULLUP);
   pinMode(EL_B, INPUT_PULLUP);
-  attachInterrupt(digitalPinToInterrupt(EL_A), ISRread, RISING);
+  state = (digitalRead(EL_A) << 1) | digitalRead(EL_B);
+  attachInterrupt(digitalPinToInterrupt(EL_A), ISRread, CHANGE);
+  attachInterrupt(digitalPinToInterrupt(EL_B), ISRread, CHANGE);
 }
 
 long RotEnc_L::getCnt() { // atomic: the 8-bit AVR reads the 32-bit counter in several steps
@@ -94,13 +103,17 @@ long RotEnc_L::getCnt() { // atomic: the 8-bit AVR reads the 32-bit counter in s
 }
 
 void RotEnc_R::ISRread() {
-  digitalRead(ER_B) ? cntr-- : cntr++;
+  byte now = (digitalRead(ER_A) << 1) | digitalRead(ER_B);
+  cntr += QDEC[(state << 2) | now];
+  state = now;
 }
 
 void RotEnc_R::begin() {
   pinMode(ER_A, INPUT_PULLUP);
   pinMode(ER_B, INPUT_PULLUP);
-  attachInterrupt(digitalPinToInterrupt(ER_A), ISRread, RISING);
+  state = (digitalRead(ER_A) << 1) | digitalRead(ER_B);
+  attachInterrupt(digitalPinToInterrupt(ER_A), ISRread, CHANGE);
+  attachInterrupt(digitalPinToInterrupt(ER_B), ISRread, CHANGE);
 }
 
 long RotEnc_R::getCnt() {

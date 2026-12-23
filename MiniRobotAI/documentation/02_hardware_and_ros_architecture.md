@@ -14,7 +14,7 @@ A Raspberry Pi-n futó [`arduino_bridge.py`](../minirobot_bringup/minirobot_brin
 
 | ROS 2 Topik | Üzenettípus | Transzformáció | JSON Parancs |
 | :--- | :--- | :--- | :--- |
-| `/cmd_vel` | `geometry_msgs/msg/Twist` | Differenciálhajtás kinematikai modellje alapján a lineáris (`linear.x`) és szögsebességből (`angular.z`) bal/jobb kerék PWM számítás. Az utolsó parancsot 200 ms-onként újraküldi; ha 500 ms-ig nem jön `/cmd_vel`, 0-t küld. | `{"cmd":"mot", "val":[L, R]}` |
+| `/cmd_vel` | `geometry_msgs/msg/Twist` | Differenciálhajtás kinematikai modellje alapján a lineáris (`linear.x`) és szögsebességből (`angular.z`) bal/jobb kerék sebességének számítása mm/s-ban, ±250 mm/s-ra korlátozva (a sebességet az Arduino szabályozza az enkóderek alapján). Az utolsó parancsot 200 ms-onként újraküldi; ha 500 ms-ig nem jön `/cmd_vel`, 0-t küld. | `{"cmd":"mot", "val":[L, R]}` |
 | `/led_left`, `/led_right` | `std_msgs/msg/ColorRGBA` | A 0–1 közötti színkomponensekből 24 bites `0xRRGGBB` szín; az alfát nem használja. | `{"cmd":"ledL", "val":C}`, `{"cmd":"ledR", "val":C}` |
 | `/motor_assist` | `std_msgs/msg/UInt8` | Motor Assist mód: 0 = OFF, 1 = BUMP, 2 = CLIFF, 3 = ALL. | `{"cmd":"assist", "val":M}` |
 
@@ -23,8 +23,8 @@ A LED-szalag frissítése (`strip.show()`) a mikrovezérlőn rövid időre letil
 ### Kinematikai Paraméterek (`arduino_bridge.py`)
 * **Keréksugár (`wheel_radius`):** `0.020 m` (20 mm, átmérő: 40 mm)
 * **Nyomtáv (`wheel_separation`):** `0.092 m` (92 mm)
-* **Enkóder felbontás (`ticks_per_rev`):** `692.0` impulzus / fordulat
-* **PWM skálázás (`max_speed_at_100_pwm`):** `0.35 m/s`
+* **Enkóder felbontás (`ticks_per_rev`):** `2772` impulzus / kerékfordulat (4x dekódolás; egyszeres feldolgozásnál 693: 7 PPR × 99,002 áttétel)
+* **Kereksebesség-korlát (`max_wheel_mms`):** `250 mm/s` (terheletlen maximum 6 V-on kb. 350 mm/s)
 
 ---
 

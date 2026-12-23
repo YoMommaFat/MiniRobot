@@ -8,10 +8,16 @@
 // Periods in ms, whole multiples of the 16 ms tick (pause() rounds down to ticks)
 #define PAUSE_RCV 16            // 1 tick: as often as possible because of the 64-byte RX buffer
 #define PAUSE_SENSORS 96        // 6 ticks, ~10 Hz
+#define PAUSE_MOTOR 16          // 1 tick: ramp and speed control period
 #define PAUSE_TELEMETRY 96      // 6 ticks, ~10 Hz
 #define PAUSE_BLINK 496         // 31 ticks
 #define PAUSE_POWER 192         // 12 ticks; 12 steps = 2.3 s button hold to power off
 #define LED2_FLASH 3            // LED2 flash length in ticks (48 ms)
+#define MOT_MAX_MMS 250         // wheel speed command limit, mm/s (headroom below MOTOR_FREE_MMS for the controller)
+#define RAMP_STEP 12            // target speed change per PAUSE_MOTOR, mm/s: 0 -> 250 in 336 ms
+#define SPEED_WINDOW 4          // wheel speed measured over the last 4 periods (64 ms)
+#define PI_KP 0.5               // speed controller gains, duty per mm/s (to be tuned)
+#define PI_KI 5.0
 #define MOT_TIMEOUT 500         // ms without a mot command: motors stop (the bridge resends every 200 ms)
 #define CLIFF_THR 32            // cliff sensor ADC value below this = edge
 #define ASSIST_BUMP 1           // assistMode bits (assist command: 0 = OFF, 1 = BUMP, 2 = CLIFF, 3 = ALL)
@@ -21,6 +27,10 @@ volatile bool shutDown = false; // set by the pdn command, starts the power-down
 volatile int motorCmdL = 0;     // motor command from the Pi; accessed only via set/getMotorCmd
 volatile int motorCmdR = 0;
 volatile TickType_t motorCmdTick = 0; // tick of the last motor command
+volatile int motorTargetL = 0;  // TaskSensors -> TaskMotor: target wheel speed in mm/s; via set/getMotorTarget
+volatile int motorTargetR = 0;
+volatile int motorDuty = 0;     // duty (0..255) that gives MOTOR_MV at the present battery voltage
+volatile int dbgTarget[2], dbgSpeed[2], dbgOut[2]; // DEBUG (temporary): speed controller values for the console
 volatile byte assistMode = 0;   // Motor Assist mode, ASSIST_* bits; OFF after power-on
 // sensor value indices; the ADC channels first, in the order of adcPin[] in TaskSensors
 enum { CFL, CFM, CFR, CRL, CRM, CRR, DFL, DFM, DFR, DBM, UBAT, RSOP, IARD, IRPI, MLVP, MRVP, BPL, BPR, FAULT, SENS_COUNT };
@@ -53,6 +63,22 @@ void getMotorCmd(int &left, int &right) { // read the stored motor command; 0 af
   }
 }
 
+void setMotorTarget(int left, int right, int duty) { // TaskSensors: motor target after Motor Assist, battery duty
+  ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+    motorTargetL = left;
+    motorTargetR = right;
+    motorDuty = duty;
+  }
+}
+
+void getMotorTarget(int &left, int &right, int &duty) { // TaskMotor: read the target and duty together
+  ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+    left = motorTargetL;
+    right = motorTargetR;
+    duty = motorDuty;
+  }
+}
+
 void setup() {
   halBegin(); // power hold, Pi power, ADC reference, sensor power
   PI_SERIAL.begin(115200);
@@ -77,7 +103,8 @@ void setup() {
     strip.show(); delay(4);
   }
   // stack in bytes (estimated, with margin); priority 1..3 only: feilipu FreeRTOS silently caps higher values to 3
-  xTaskCreate(TaskSensors,"sensors",512, NULL, 3, NULL);      // all sensors (only ADC user), Motor Assist, motor PWM output
+  xTaskCreate(TaskSensors,"sensors",512, NULL, 3, NULL);      // all sensors (only ADC user), Motor Assist, motor target
+  xTaskCreate(TaskMotor,  "motor",  384, NULL, 3, NULL);      // ramp, wheel speed control, PWM output
   xTaskCreate(TaskReceive,"receive",512, NULL, 3, NULL);      // receives the JSON commands
   xTaskCreate(TaskTelemetry,"telemetry",512, NULL, 2, NULL);  // sends all telemetry (the only writer of PI_SERIAL)
   xTaskCreate(TaskPower,  "power",  512, NULL, 1, NULL);      // ring startup effect, power button / pdn countdown, power off
@@ -134,8 +161,8 @@ void TaskReceive(void *pvParameters) { // TASK: receives the JSON commands
             lastL = pwmL;
             lastR = pwmR;
           }
-          pwmL = constrain(pwmL, -100, 100); // the Pi sends ±100 too; 100 = MOTOR_MV on the motor
-          pwmR = constrain(pwmR, -100, 100);
+          pwmL = constrain(pwmL, -MOT_MAX_MMS, MOT_MAX_MMS); // wheel speeds in mm/s
+          pwmR = constrain(pwmR, -MOT_MAX_MMS, MOT_MAX_MMS);
           setMotorCmd(pwmL, pwmR);
         }
         else if (command == "ledL") {
@@ -176,13 +203,12 @@ void TaskReceive(void *pvParameters) { // TASK: receives the JSON commands
   }
 }
 
-void TaskSensors(void *pvParameters) { // TASK: reads all sensors (the only ADC user), Motor Assist, motor PWM output
+void TaskSensors(void *pvParameters) { // TASK: reads all sensors (the only ADC user), Motor Assist, motor target
   (void) pvParameters;
   static const byte adcPin[] = {CF_L, CF_M, CF_R, CR_L, CR_M, CR_R, DF_L, DF_M, DF_R, DB_M, U_BAT, RS_OP, I_ARD, I_RPI, ML_VP, MR_VP};
   int s[SENS_COUNT];
   int L, R; // values sent to the motors (the stored command is not overwritten)
   Serial.println("Sensors task: running.");
-  motorWake();
 
   while(1) {
     for (byte i = 0; i < sizeof(adcPin); i++) { s[i] = analogRead(adcPin[i]); } // 16 x ~0.1 ms
@@ -205,13 +231,48 @@ void TaskSensors(void *pvParameters) { // TASK: reads all sensors (the only ADC 
       if ((L < 0) && ((s[CRL] < CLIFF_THR) || (s[CRM] < CLIFF_THR))) { L = 0; }
       if ((R < 0) && ((s[CRR] < CLIFF_THR) || (s[CRM] < CLIFF_THR))) { R = 0; }
     }
-    int dutyMax = motorDutyMax(s[UBAT]); // command 100 = MOTOR_MV on the motor at the present battery voltage
-    setMotorPwm(MOTOR_L, L * dutyMax / 100);
-    setMotorPwm(MOTOR_R, R * dutyMax / 100);
+    setMotorTarget(L, R, motorDutyMax(s[UBAT])); // TaskMotor ramps toward it and controls the wheel speed
 
     // only stored here; TaskTelemetry sends it, so this task never waits for the serial port
     for (byte i = 0; i < SENS_COUNT; i++) { sensorVal[i] = s[i]; }
     pause(PAUSE_SENSORS);
+  }
+}
+
+void TaskMotor(void *pvParameters) { // TASK: ramp, wheel speed PI control, PWM output
+  (void) pvParameters;
+  const float mmPerTick = PI * WHEEL_DIAM_MM / ENC_TICKS_REV;
+  const float dt = PAUSE_MOTOR / 1000.0; // s
+  long hist[2][SPEED_WINDOW + 1] = {{0}}; // encoder counts of the last periods, per wheel
+  byte k = 0;                             // newest entry in hist
+  int target[2] = {0, 0};                 // ramped target speed, mm/s
+  float integ[2] = {0, 0};                // integral part, duty
+  int cmd[2], duty;
+  TickType_t wake = xTaskGetTickCount();
+  Serial.println("Motor task: running.");
+  motorWake();
+
+  while(1) {
+    getMotorTarget(cmd[0], cmd[1], duty);
+    long cnt[2] = {encL.getCnt(), encR.getCnt()};
+    k = (k + 1) % (SPEED_WINDOW + 1);
+    for (byte w = 0; w < 2; w++) { // w = MOTOR_L, MOTOR_R
+      float speed = (cnt[w] - hist[w][k]) * mmPerTick / (SPEED_WINDOW * dt); // hist[w][k]: oldest entry
+      hist[w][k] = cnt[w];
+      target[w] += constrain(cmd[w] - target[w], -RAMP_STEP, RAMP_STEP);
+      float out = 0;
+      if ((target[w] == 0) || (duty == 0)) {
+        integ[w] = 0; // stopped: no creeping, no stored integral
+      } else {
+        float err = target[w] - speed;
+        out = (float)target[w] * duty / MOTOR_FREE_MMS + PI_KP * err + integ[w]; // feedforward + PI
+        if ((abs(out) < duty) || ((out > 0) != (err > 0))) { integ[w] += PI_KI * err * dt; } // anti-windup at the limit
+        out = constrain(out, -duty, duty);
+      }
+      setMotorPwm(w, (int)out);
+      dbgTarget[w] = target[w]; dbgSpeed[w] = speed; dbgOut[w] = out; // DEBUG (temporary)
+    }
+    xTaskDelayUntil(&wake, PAUSE_MOTOR / portTICK_PERIOD_MS); // fixed period for the speed measurement
   }
 }
 
@@ -241,6 +302,14 @@ void TaskTelemetry(void *pvParameters) { // TASK: sends all telemetry; the only 
     PI_SERIAL.println(buf);
     sprintf(buf, "{\"cmd\":\"stat\",\"val\":[%d,%d]}", assistMode, v[FAULT]);
     PI_SERIAL.println(buf);
+
+    // DEBUG (temporary): speed controller on the console, about twice per second: target mm/s, measured mm/s, duty
+    static byte dbgCnt = 0;
+    if (++dbgCnt >= 5) {
+      dbgCnt = 0;
+      sprintf(buf, "PI L %d %d %d  R %d %d %d", dbgTarget[0], dbgSpeed[0], dbgOut[0], dbgTarget[1], dbgSpeed[1], dbgOut[1]);
+      Serial.println(buf);
+    }
 
     pause(PAUSE_TELEMETRY);
   }

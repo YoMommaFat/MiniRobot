@@ -17,9 +17,8 @@ class ArduinoBridge(Node):
         # --- Kinematic Parameters ---
         self.wheel_radius = 0.020        # 20mm
         self.wheel_separation = 0.092    # 92mm
-        self.ticks_per_rev = 692.0
-        # PWM Mapping: How much m/s is PWM 100? (Default guess: 0.35 m/s)
-        self.max_speed_at_100_pwm = 0.35   
+        self.ticks_per_rev = 2772.0       # 4x dekódolás: 7 PPR x 4 él x 99,002 áttétel
+        self.max_wheel_mms = 250           # a firmware ennél nagyobb kereksebesség-parancsot nem fogad el
         
         # --- Serial Config ---
         self.declare_parameter('serial_port', '/dev/ttyAMA0') 
@@ -68,7 +67,7 @@ class ArduinoBridge(Node):
 
     def cmd_vel_callback(self, msg):
         """
-        Converts Linear/Angular velocity to Left/Right PWM [-100, 100]
+        Converts Linear/Angular velocity to Left/Right wheel speed in mm/s [-250, 250]
         """
         v = msg.linear.x
         w = msg.angular.z
@@ -77,16 +76,12 @@ class ArduinoBridge(Node):
         v_left = v - (w * self.wheel_separation / 2.0)
         v_right = v + (w * self.wheel_separation / 2.0)
         
-        # 2. Map m/s to PWM (-100 to 100)
-        pwm_l = int((v_left / self.max_speed_at_100_pwm) * 100)
-        pwm_r = int((v_right / self.max_speed_at_100_pwm) * 100)
-        
-        # 3. Constrain to limits
-        pwm_l = max(min(pwm_l, 100), -100)
-        pwm_r = max(min(pwm_r, 100), -100)
-        
-        # 4. Send JSON to Arduino
-        self.last_mot = [pwm_l, pwm_r]
+        # 2. m/s -> mm/s, constrained to the firmware limit
+        mms_l = max(min(int(v_left * 1000), self.max_wheel_mms), -self.max_wheel_mms)
+        mms_r = max(min(int(v_right * 1000), self.max_wheel_mms), -self.max_wheel_mms)
+
+        # 3. Send JSON to Arduino
+        self.last_mot = [mms_l, mms_r]
         self.last_cmd_vel = time.monotonic()
         self.send_json({"cmd": "mot", "val": self.last_mot})
 

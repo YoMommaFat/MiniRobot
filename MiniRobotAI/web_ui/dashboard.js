@@ -13,7 +13,7 @@ let joyTimer = null;    // újraküldés, amíg a joystick le van nyomva
 const CLIFF_THR = 32;                   // a firmware CLIFF_THR értéke: ez alatt szakadék van
 const CURRENT_FACTOR = 2.56 / 1023.0;   // ADC lépés -> amper (2,56 V referencia, 10 bit, 1 A = 1 V)
 const BATT_MIN = 6.6, BATT_MAX = 8.4;   // 2 cellás Li-ion akku, V
-const MAX_SPEED = 0.35;                 // joystick: m/s
+const MAX_SPEED = 0.25;                 // joystick: m/s (a firmware kereksebesség-korlátja)
 const MAX_TURN = 1.0;                   // joystick: rad/s
 const JOY_REPEAT_MS = 100;              // lenyomott joystick: a bridge 500 ms /cmd_vel nélkül megállítja a robotot
 

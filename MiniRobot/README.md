@@ -50,7 +50,7 @@ Ez a mappa a MiniRobot alsó szintű vezérlőjének firmware-jét tartalmazza:
 | SL | PB6 | 21 | PA2 | 65 | Alvás (HIGH = működik) |
 | FT | PH7 | 23 | PA0 | 67 | Hibajelzés (nyitott drain, belső felhúzás; LOW = hiba) |
 | EA | PE6 | 6 | PE5 | 5 | Enkóder A (`EL_A`, `ER_A`; INT6, INT5) |
-| EB | PE7 | 7 | PE4 | 4 | Enkóder B (`EL_B`, `ER_B`; INT7, INT4) |
+| EB | PE7 | 7 | PE4 | 4 | Enkóder B (`EL_B`, `ER_B`; INT7, INT4); mindkét csatorna mindkét éle megszakítást kér (4x dekódolás) |
 
 **Szenzorok tápja** (FET, LOW = bekapcsolva)
 
@@ -149,7 +149,8 @@ A `setup()`-ban csak 15 ms-nál rövidebb `delay()` használható, mert az ütem
 
 | Task | Prioritás | Ütem | Stack | Feladat |
 | :--- | :---: | :---: | :---: | :--- |
-| `TaskSensors` | 3 | 96 ms | 512 | Motorok ébresztése; az összes szenzor (16 ADC-csatorna, 2 ütköző), Motor Assist, motor PWM kiadása; egyedül ez használja az ADC-t, a soros portra nem ír |
+| `TaskSensors` | 3 | 96 ms | 512 | Az összes szenzor (16 ADC-csatorna, 2 ütköző), Motor Assist, a motorok célértéke és az akkuhoz igazított kitöltés; egyedül ez használja az ADC-t, a soros portra nem ír |
+| `TaskMotor` | 3 | 16 ms | 384 | Motorok ébresztése; rámpa a célsebességen (`RAMP_STEP` = 12 mm/s / 16 ms, 0 → 250 mm/s kb. 340 ms alatt); kerékenkénti sebességszabályozás: előrecsatolás + PI, a sebesség az utolsó 64 ms enkóderimpulzusaiból; motor PWM kiadása |
 | `TaskReceive` | 3 | 16 ms | 512 | JSON parancsok fogadása a `Serial2`-n; minden hibátlan parancsnál 48 ms-ra felvillantja a LED2-t |
 | `TaskTelemetry` | 2 | 96 ms | 512 | Az összes telemetria küldése (`enc`, `cliff`, `bump`, `dist`, `pwr`); egyedül ez ír a `Serial2`-re |
 | `TaskPower` | 1 | 192 ms | 512 | Gyűrű indító effekt, bekapcsoló gomb figyelése, kikapcsolás |
@@ -159,13 +160,13 @@ A prioritás 1–3 lehet: a feilipu FreeRTOS-ban `configMAX_PRIORITIES` = 4 (a 0
 
 Késleltetés a taskokban: `pause(ms)` (`vTaskDelay`, lefelé kerekítve tickre, legalább 1 tick).
 
-A taskok közös adatai védettek: a motorparancsot a `setMotorCmd()` / `getMotorCmd()` párban írja és olvassa, a `sensorVal` tömböt a telemetria egyben másolja ki, mindkettőt `ATOMIC_BLOCK`-ban; az enkóder-számlálót a `getCnt()` interrupt nélkül olvassa ki; az ADC-t csak a `TaskSensors` használja.
+A taskok közös adatai védettek: a motorparancsot a `setMotorCmd()` / `getMotorCmd()`, a motor célértékét és kitöltését a `setMotorTarget()` / `getMotorTarget()` együtt írja és olvassa, a `sensorVal` tömböt a telemetria egyben másolja ki, mindkettőt `ATOMIC_BLOCK`-ban; az enkóder-számlálót a `getCnt()` interrupt nélkül olvassa ki; az ADC-t csak a `TaskSensors` használja.
 
 ### 3.4 Parancsok (Raspberry Pi → mikrovezérlő, `Serial2`)
 
 | Parancs | Érték | Hatás |
 | :--- | :--- | :--- |
-| `{"cmd":"mot","val":[L,R]}` | −100 … +100 | Bal és jobb motor célsebessége; 100 = `MOTOR_MV` (6 V) a motoron: a kitöltést a `TaskSensors` a mért akkufeszültséghez igazítja (teli akkun kb. 71%); ha a mérés 6 V alatti (érzékelőhiba), a motorok állnak. PWM: 31,4 kHz (a `motorInit()` állítja a Timer2 és Timer4 előosztóját 1-re) |
+| `{"cmd":"mot","val":[L,R]}` | −250 … +250 mm/s | Bal és jobb kerék célsebessége; a `TaskMotor` szabályozza az enkóderek alapján. A kitöltés felső korlátja `MOTOR_MV` (6 V) a motoron, a mért akkufeszültséghez igazítva (teli akkun kb. 71%); ha a mérés 6 V alatti (érzékelőhiba), a motorok állnak. PWM: 31,4 kHz (a `motorInit()` állítja a Timer2 és Timer4 előosztóját 1-re) |
 | `{"cmd":"ledL","val":szín}` | 24 bites RGB szám | Bal fedélzeti LED színe |
 | `{"cmd":"ledR","val":szín}` | 24 bites RGB szám | Jobb fedélzeti LED színe |
 | `{"cmd":"assist","val":mód}` | 0 = OFF, 1 = BUMP, 2 = CLIFF, 3 = ALL | Motor Assist mód (3.8) |
@@ -181,7 +182,7 @@ A telemetria lekérdezés nélkül, a bekapcsolástól folyamatosan megy. Minden
 
 | Üzenet | Érték | Ütem |
 | :--- | :--- | :---: |
-| `{"cmd":"enc","val":[L,R]}` | Enkóder számlálók | 96 ms |
+| `{"cmd":"enc","val":[L,R]}` | Enkóder számlálók (4x dekódolás: 2772 impulzus / kerékfordulat, előre pozitív) | 96 ms |
 | `{"cmd":"cliff","val":[CF_L,CF_M,CF_R,CR_L,CR_M,CR_R]}` | ADC (0–1023) | 96 ms |
 | `{"cmd":"bump","val":[BP_L,BP_R]}` | 0 / 1 | 96 ms |
 | `{"cmd":"dist","val":[DF_L,DF_M,DF_R,DB_M]}` | ADC (0–1023) | 96 ms |
