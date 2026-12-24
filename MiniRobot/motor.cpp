@@ -60,20 +60,6 @@ void motorWake() {
   pause(15); // 1 tick: the DRV8801 charge pump needs ~1 ms after wake before PWM
 }
 
-void fastDecay() {
-  digitalWrite(ML_M1, LOW);
-  digitalWrite(ML_M2, LOW);
-  digitalWrite(MR_M1, LOW);
-  digitalWrite(MR_M2, LOW);
-}
-
-void slowDecayHigh() {
-  digitalWrite(ML_M1, HIGH);
-  digitalWrite(ML_M2, HIGH);
-  digitalWrite(MR_M1, HIGH);
-  digitalWrite(MR_M2, HIGH);
-}
-
 void slowDecayLow() {
   digitalWrite(ML_M1, HIGH);
   digitalWrite(ML_M2, LOW);

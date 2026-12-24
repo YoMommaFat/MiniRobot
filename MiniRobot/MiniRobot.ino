@@ -6,6 +6,7 @@
 #include <util/atomic.h>        // ATOMIC_BLOCK (taskENTER_CRITICAL keeps SREG on the stack and breaks if the compiler moves SP inside)
 
 // Periods in ms, whole multiples of the 16 ms tick (pause() rounds down to ticks)
+// All times below are nominal: the tick runs on the WDT oscillator, ~18.3 ms here, so real periods are ~14% longer
 #define PAUSE_RCV 16            // 1 tick: as often as possible because of the 64-byte RX buffer
 #define PAUSE_SENSORS 96        // 6 ticks, ~10 Hz
 #define PAUSE_MOTOR 16          // 1 tick: ramp and speed control period
@@ -14,10 +15,12 @@
 #define PAUSE_POWER 192         // 12 ticks; 12 steps = 2.3 s button hold to power off
 #define LED2_FLASH 3            // LED2 flash length in ticks (48 ms)
 #define MOT_MAX_MMS 250         // wheel speed command limit, mm/s (headroom below MOTOR_FREE_MMS for the controller)
-#define RAMP_STEP 12            // target speed change per PAUSE_MOTOR, mm/s: 0 -> 250 in 336 ms
-#define SPEED_WINDOW 4          // wheel speed measured over the last 4 periods (64 ms)
-#define PI_KP 0.5               // speed controller gains, duty per mm/s (to be tuned)
-#define PI_KI 5.0
+#define RAMP_STEP 24            // target speed change per PAUSE_MOTOR, mm/s: 0 -> 250 in ~190 ms
+#define SPEED_WINDOW 4          // wheel speed measured over the last 4 periods (~73 ms, real time from micros())
+#define PI_KP 7.4               // speed controller gains in motor voltage, independent of the battery: mV per mm/s
+#define PI_KI 35                // mV per mm/s per s (SIMC gave 210: overshoot from the integral during the ramp)
+#define TUNE_ON 62              // tuning tests: ticks per step (~1 s)
+#define TUNE_OFF 31             // open-loop test: ticks with PWM 0 after each step (~0.5 s)
 #define MOT_TIMEOUT 500         // ms without a mot command: motors stop (the bridge resends every 200 ms)
 #define CLIFF_THR 32            // cliff sensor ADC value below this = edge
 #define ASSIST_BUMP 1           // assistMode bits (assist command: 0 = OFF, 1 = BUMP, 2 = CLIFF, 3 = ALL)
@@ -29,6 +32,9 @@ volatile int motorCmdL = 0;     // motor command from the Pi; accessed only via 
 volatile int motorCmdR = 0;
 volatile TickType_t motorCmdTick = 0; // tick of the last motor command
 volatile byte assistMode = 0;   // Motor Assist mode, ASSIST_* bits; OFF after power-on
+volatile char tuneReq = 0;      // console key for TaskMotor: 'o' open-loop test, 'c' closed-loop test, 'x' stop
+const int TUNE_MV[] = {300, 500, 700, 1000, 1500, 2000, 3000, 4000, 5000, 6000}; // open-loop steps: motor voltage, mV, forward then backward
+const int TUNE_MMS[] = {20, 50, 100, 250, 0, 100, -100, 0, -250, 250, 0};        // closed-loop steps: target speed, mm/s
 // sensor value indices; the ADC channels first, in the order of adcPin[] in TaskSensors
 enum { CFL, CFM, CFR, CRL, CRM, CRR, DFL, DFM, DFR, DBM, UBAT, RSOP, IARD, IRPI, MLVP, MRVP, BPL, BPR, FAULT, SENS_COUNT };
 volatile int sensorVal[SENS_COUNT]; // latest TaskSensors readings; copied in ATOMIC_BLOCK
@@ -106,8 +112,8 @@ void setup() {
     strip.show(); delay(4);
   }
   // stack in bytes (estimated, with margin); priority 1..3 only: feilipu FreeRTOS silently caps higher values to 3
-  xTaskCreate(TaskSensors,"sensors",512, NULL, 3, NULL);      // 10.4 Hz: all sensors (only ADC user)
-  xTaskCreate(TaskMotor,  "motor",  448, NULL, 3, NULL);      // 62.5 Hz: Motor Assist, ramp, wheel speed control, PWM output
+  xTaskCreate(TaskSensors,"sensors",512, NULL, 2, NULL);      // 10.4 Hz: all sensors (only ADC user)
+  xTaskCreate(TaskMotor,  "motor",  512, NULL, 3, NULL);      // 62.5 Hz: Motor Assist, ramp, wheel speed control, PWM output
   xTaskCreate(TaskReceive,"receive",512, NULL, 3, NULL);      // 62.5 Hz: receives the JSON commands
   xTaskCreate(TaskTelemetry,"telemetry",512, NULL, 2, NULL);  // 10.4 Hz: sends all telemetry (the only writer of PI_SERIAL)
   xTaskCreate(TaskPower,  "power",  512, NULL, 1, NULL);      // 5.2 Hz: ring startup effect, power button / pdn countdown, power off
@@ -121,7 +127,7 @@ void loop() {
 void TaskReceive(void *pvParameters) { // TASK: receives the JSON commands
   (void) pvParameters;
   long color;
-  int pwmL, pwmR, time;
+  int speedL, speedR, time;
   String command;
   StaticJsonDocument<100> doc;
   static char line[80]; // one command line (the longest command is about 40 characters)
@@ -137,6 +143,11 @@ void TaskReceive(void *pvParameters) { // TASK: receives the JSON commands
   }
 
   while (1) {
+    while (Serial.available()) { // console keys (esp-link): tuning tests in TaskMotor
+      char key = Serial.read();
+      if ((key == 'o') || (key == 'c')) { tuneReq = key; }
+      else if (key > ' ') { tuneReq = 'x'; } // any other key stops a running test
+    }
     while (PI_SERIAL.available()) { // reads only bytes that have already arrived, never waits
       char c = PI_SERIAL.read();
       if (c != '\n') { // collect the line up to the line end
@@ -161,11 +172,11 @@ void TaskReceive(void *pvParameters) { // TASK: receives the JSON commands
           Serial.print(", ");
         }
         if (command == "mot") {
-          pwmL = doc["val"][0].as<int>();
-          pwmR = doc["val"][1].as<int>();
-          pwmL = constrain(pwmL, -MOT_MAX_MMS, MOT_MAX_MMS); // wheel speeds in mm/s
-          pwmR = constrain(pwmR, -MOT_MAX_MMS, MOT_MAX_MMS);
-          setMotorCmd(pwmL, pwmR);
+          speedL = doc["val"][0].as<int>();
+          speedR = doc["val"][1].as<int>();
+          speedL = constrain(speedL, -MOT_MAX_MMS, MOT_MAX_MMS); // wheel speeds in mm/s
+          speedR = constrain(speedR, -MOT_MAX_MMS, MOT_MAX_MMS);
+          setMotorCmd(speedL, speedR);
         }
         else if (command == "ledL") {
           color = doc["val"].as<long>();
@@ -225,27 +236,65 @@ void TaskSensors(void *pvParameters) { // TASK: reads all sensors (the only ADC 
   }
 }
 
+void tuneHeader(char mode, int duty) { // tuning test start: battery state and CSV columns
+  if (mode == 0) { Serial.println("TUNE stopped"); return; }
+  Serial.print(mode == 'o' ? "TUNE open loop" : "TUNE closed loop");
+  Serial.print(", duty at 6 V = "); Serial.println(duty);
+  Serial.println(mode == 'o' ? "ms,duty,ticksL,ticksR" : "ms,targetL,targetR,speedL,speedR,dutyL,dutyR");
+}
+
 void TaskMotor(void *pvParameters) { // TASK: Motor Assist, ramp, wheel speed PI control, PWM output
   (void) pvParameters;
   const float mmPerTick = PI * WHEEL_DIAM_MM / ENC_TICKS_REV;
-  const float dt = PAUSE_MOTOR / 1000.0; // s
-  long hist[2][SPEED_WINDOW + 1] = {{0}}; // encoder counts of the last periods, per wheel
-  byte k = 0;                             // newest entry in hist
+  long hist[2][SPEED_WINDOW] = {{0}};     // encoder counts of the last periods, per wheel
+  unsigned long histT[SPEED_WINDOW] = {}; // micros() of these readings: the tick runs on the WDT oscillator (~18 ms, not 16)
+  byte k = 0;                             // entry to overwrite next: the oldest
   int target[2] = {0, 0};                 // ramped target speed, mm/s
   bool stopped[2] = {true, true};         // last command was 0: the next ramp starts from the measured speed
-  float integ[2] = {0, 0};                // integral part, duty
+  float integ[2] = {0, 0};                // integral part, mV
   int cmd[2], duty;
+  char tune = 0;                          // running tuning test: 'o' open loop, 'c' closed loop
+  int tuneT = 0;                          // ticks since the test started
+  unsigned long tuneStart = 0;            // millis() at the test start (crystal time, the tick runs on the WDT oscillator)
+  long prevCnt[2] = {0, 0};               // encoder counts of the previous period, for the test output
   TickType_t wake = xTaskGetTickCount();
+  unsigned long lastT = micros();         // micros() of the previous period, for the integral
   Serial.println("Motor task: running.");
   motorWake();
 
   while(1) {
     getMotorCmd(cmd[0], cmd[1]);
     applyAssist(cmd[0], cmd[1], duty); // the stored command is not overwritten
+    char req = tuneReq;
+    if (req) {
+      tuneReq = 0;
+      tune = (req == 'x') ? 0 : req;
+      tuneT = 0;
+      tuneStart = millis();
+      tuneHeader(tune, duty);
+    }
+    int tuneOut = 0; // open-loop test: duty of this period
+    if (tune == 'o') {
+      const int n = sizeof(TUNE_MV) / sizeof(TUNE_MV[0]);
+      int step = tuneT / (TUNE_ON + TUNE_OFF);
+      if (step >= 2 * n) { tune = 0; Serial.println("TUNE end"); }
+      else if (tuneT % (TUNE_ON + TUNE_OFF) < TUNE_ON) { tuneOut = (step < n ? 1L : -1L) * duty * TUNE_MV[step % n] / MOTOR_MV; }
+    }
+    else if (tune == 'c') { // the Pi command and Motor Assist are replaced by the test targets
+      int step = tuneT / TUNE_ON;
+      if (step >= (int)(sizeof(TUNE_MMS) / sizeof(TUNE_MMS[0]))) { tune = 0; Serial.println("TUNE end"); }
+      else { cmd[0] = cmd[1] = TUNE_MMS[step]; }
+    }
     long cnt[2] = {encL.getCnt(), encR.getCnt()};
-    k = (k + 1) % (SPEED_WINDOW + 1);
+    unsigned long now = micros();
+    float dt = (now - lastT) * 1e-6; // real length of this period, s
+    lastT = now;
+    int spd[2], pwm[2]; // test output
+    k = (k + 1) % SPEED_WINDOW;
+    float win = (now - histT[k]) * 1e-6; // real time since the oldest reading, s
+    histT[k] = now;
     for (byte w = 0; w < 2; w++) { // w = MOTOR_L, MOTOR_R
-      float speed = (cnt[w] - hist[w][k]) * mmPerTick / (SPEED_WINDOW * dt); // hist[w][k]: oldest entry
+      float speed = (cnt[w] - hist[w][k]) * mmPerTick / win; // hist[w][k]: count SPEED_WINDOW periods ago
       hist[w][k] = cnt[w];
       if (cmd[w] == 0) {
         target[w] = 0; // stop without ramp: PWM 0 brakes the motor (slow decay, current stays in the bridge)
@@ -257,17 +306,41 @@ void TaskMotor(void *pvParameters) { // TASK: Motor Assist, ramp, wheel speed PI
         target[w] += constrain(cmd[w] - target[w], -RAMP_STEP, RAMP_STEP);
       }
       float out = 0;
-      if ((target[w] == 0) || (duty == 0)) {
+      if (tune == 'o') {
+        out = tuneOut; // open loop: no ramp, no controller
+        target[w] = 0;
+        stopped[w] = true;
+        integ[w] = 0;
+      }
+      else if ((target[w] == 0) || (duty == 0)) {
         integ[w] = 0; // stopped: no creeping, no stored integral
       } else {
         float err = target[w] - speed;
-        out = (float)target[w] * duty / MOTOR_FREE_MMS + PI_KP * err + integ[w]; // feedforward + PI
-        if ((abs(out) < duty) || ((out > 0) != (err > 0))) { integ[w] += PI_KI * err * dt; } // anti-windup at the limit
-        out = constrain(out, -duty, duty);
+        float ff = MOTOR_DEAD_MV + abs(target[w]) * (float)MOTOR_MV / MOTOR_FREE_MMS; // feedforward, mV
+        float mv = (target[w] > 0 ? ff : -ff) + PI_KP * err + integ[w];                 // + PI, motor voltage
+        if ((target[w] == cmd[w]) && ((abs(mv) < MOTOR_MV) || ((mv > 0) != (err > 0)))) { integ[w] += PI_KI * err * dt; } // no integration during the ramp or at the limit
+        out = constrain(mv, -MOTOR_MV, MOTOR_MV) * duty / MOTOR_MV; // mV -> duty at the present battery voltage
       }
       setMotorPwm(w, (int)out);
+      spd[w] = (int)speed;
+      pwm[w] = (int)out;
     }
-    xTaskDelayUntil(&wake, PAUSE_MOTOR / portTICK_PERIOD_MS); // fixed period for the speed measurement
+    if (tune) { // one CSV line per period
+      Serial.print(millis() - tuneStart); Serial.print(',');
+      if (tune == 'o') { // duty, encoder ticks in this period
+        Serial.print(pwm[0]); Serial.print(','); Serial.print(cnt[0] - prevCnt[0]); Serial.print(',');
+        Serial.println(cnt[1] - prevCnt[1]);
+      }
+      else { // target, measured speed (SPEED_WINDOW periods), duty
+        Serial.print(target[0]); Serial.print(','); Serial.print(target[1]); Serial.print(',');
+        Serial.print(spd[0]); Serial.print(','); Serial.print(spd[1]); Serial.print(',');
+        Serial.print(pwm[0]); Serial.print(','); Serial.println(pwm[1]);
+      }
+      tuneT++;
+    }
+    prevCnt[0] = cnt[0];
+    prevCnt[1] = cnt[1];
+    xTaskDelayUntil(&wake, PAUSE_MOTOR / portTICK_PERIOD_MS); // fixed control period
   }
 }
 

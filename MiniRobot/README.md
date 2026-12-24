@@ -149,8 +149,8 @@ A `setup()`-ban csak 15 ms-nál rövidebb `delay()` használható, mert az ütem
 
 | Task | Prioritás | Ütem | Stack | Feladat |
 | :--- | :---: | :---: | :---: | :--- |
-| `TaskSensors` | 3 | 96 ms | 512 | Az összes szenzor (16 ADC-csatorna, 2 ütköző, motorhiba-jelek); egyedül ez használja az ADC-t, a soros portra nem ír |
-| `TaskMotor` | 3 | 16 ms | 448 | Motorok ébresztése; a Pi parancsa Motor Assisttal (3.8) és az akkuhoz igazított kitöltéssel; rámpa a célsebességen (`RAMP_STEP` = 12 mm/s / 16 ms, 0 → 250 mm/s kb. 340 ms alatt), 0 parancsnál (megállás, cliff, időtúllépés) rámpa nélkül fékez, gurulás közbeni új parancsnál a rámpa a mért sebességről indul; kerékenkénti sebességszabályozás: előrecsatolás + PI, a sebesség az utolsó 64 ms enkóderimpulzusaiból; motor PWM kiadása |
+| `TaskSensors` | 2 | 96 ms | 512 | Az összes szenzor (16 ADC-csatorna, 2 ütköző, motorhiba-jelek); egyedül ez használja az ADC-t, a soros portra nem ír. A prioritása a `TaskMotor` alatt van, hogy a kb. 1,7 ms-os ADC-olvasás ne késleltesse az enkóderek kiolvasását |
+| `TaskMotor` | 3 | 16 ms | 512 | Motorok ébresztése; a Pi parancsa Motor Assisttal (3.8) és az akkuhoz igazított kitöltéssel; rámpa a célsebességen (`RAMP_STEP` = 24 mm/s tickenként, 0 → 250 mm/s kb. 190 ms alatt), 0 parancsnál (megállás, cliff, időtúllépés) rámpa nélkül fékez, gurulás közbeni új parancsnál a rámpa a mért sebességről indul; kerékenkénti sebességszabályozás motorfeszültségben (mV), kitöltéssé az akkufeszültség alapján alakítva: előrecsatolás (200 mV holtsáv + 6 V / 315 mm/s) + közös PI, az integrál csak a rámpa végén számol; a sebesség az utolsó 4 periódus enkóderimpulzusaiból, a valódi eltelt idővel (`micros()`), mert a FreeRTOS tick a watchdog oszcillátoráról jár, és nálunk kb. 18,3 ms, nem 16; motor PWM kiadása |
 | `TaskReceive` | 3 | 16 ms | 512 | JSON parancsok fogadása a `Serial2`-n, csak a gyűrű indító effektje után (a LED-frissítés közben érkező bájtok elvesznének; az addig jött adatot eldobja); minden hibátlan parancsnál 48 ms-ra felvillantja a LED2-t |
 | `TaskTelemetry` | 2 | 96 ms | 512 | Az összes telemetria küldése (`enc`, `cliff`, `bump`, `dist`, `pwr`); egyedül ez ír a `Serial2`-re |
 | `TaskPower` | 1 | 192 ms | 512 | Gyűrű indító effekt, bekapcsoló gomb figyelése, kikapcsolás |
@@ -208,6 +208,13 @@ Mindkét áramméréskor 1 A áram 1 V-ot ad az ADC bemenetén. A 2S LiPo tartom
 * A `TaskReceive` a fogadott parancsokat visszaírja (pl. `cmd = ledL, val = 16711680`), a `mot` kivételével, mert az másodpercenként akár 20-szor jön; hibás JSON esetén a hibát.
 * Kikapcsoláskor: `Powering down now.`
 * Végzetes hibánál: `FATAL: stack overflow in task <név>` vagy `FATAL: out of memory` (lásd 3.10).
+
+**Hangolási tesztek.** Az esp-link konzolján (**Console entry**) egy betűvel indíthatók, a sebességszabályozó beállításához. Teszt közben a Pi motorparancsa és a Motor Assist nem érvényes, a cliff sem állítja meg a robotot, ezért felemelt kerekekkel vagy szabad helyen kell futtatni. Bármely más billentyű leállítja a tesztet.
+* `o` – nyílt hurok, szabályozó nélkül (kb. 30 s): mindkét motorra 0,3, 0,5, 0,7, 1, 1,5, 2, 3, 4, 5, 6 V-nak megfelelő kitöltés egyenként 1 s-ig, utána 0,5 s fékezés, előbb előre, majd hátra. Kiírja 16 ms-onként: `ms,duty,ticksL,ticksR` (a két kerék enkóderimpulzusai az adott 16 ms alatt). Ebből jön az előrecsatolás (kitöltés–sebesség), a holtsáv és az időállandó.
+* `c` – zárt hurok, a valódi rámpával és szabályozóval (kb. 11 s): célsebességek egyenként 1 s-ig: 20, 50, 100, 250, 0, 100, −100, 0, −250, 250, 0 mm/s. Kiírja 16 ms-onként: `ms,targetL,targetR,speedL,speedR,dutyL,dutyR`. Ebből látszik a túllövés és a beállási idő.
+* Az `ms` oszlop mindkét tesztnél a `millis()` szerinti idő a teszt indulásától (kristályról jár, a FreeRTOS tick a watchdog pontatlanabb oszcillátoráról).
+
+A teszt elején a fejléc megadja a 6 V-hoz tartozó kitöltést (ebből az akkufeszültség), a végén `TUNE end` áll.
 
 ### 3.8 Motor Assist
 

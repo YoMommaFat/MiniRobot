@@ -449,7 +449,7 @@ progress.low { accent-color: #f00; }
 }
 .led-presets { display: flex; gap: 4px; justify-content: space-between; }
 .led-presets button { width: 24px; height: 24px; padding: 0; border: 1px solid #555; border-radius: 50%; }
-.led-presets button.off { background: #222; } /* LEDs off */
+.led-presets button.off { background: #222; border-color: #999; } /* LEDs off; lighter border, visible on the dark panel */
 
 .assist-row { display: flex; gap: 4px; justify-content: space-between; margin-bottom: 6px; }
 .assist-btn { flex: 1; padding: 4px 0; font-size: 11px; background: #222; color: #ccc; border: 1px solid #555; border-radius: 4px; }
