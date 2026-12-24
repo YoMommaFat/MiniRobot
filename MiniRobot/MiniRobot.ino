@@ -144,8 +144,6 @@ void TaskReceive(void *pvParameters) { // TASK: receives the JSON commands
       tooLong = false;
       if (skip) { continue; }
 
-      static char raw[sizeof(line)]; // DEBUG (temporary): deserializeJson() modifies line, keep a copy for the error print
-      strcpy(raw, line);
       DeserializationError err = deserializeJson(doc, line);
       if (err == DeserializationError::Ok) {
         led2.on();
@@ -199,8 +197,7 @@ void TaskReceive(void *pvParameters) { // TASK: receives the JSON commands
       }
       else {
         Serial.print("deserializeJson() returned ");
-        Serial.print(err.c_str());
-        Serial.print(" ["); Serial.print(raw); Serial.println("]"); // DEBUG (temporary): the received line
+        Serial.println(err.c_str());
       }
     }
     if ((TickType_t)(xTaskGetTickCount() - flashStart) >= LED2_FLASH) { led2.off(); }
@@ -235,6 +232,7 @@ void TaskMotor(void *pvParameters) { // TASK: Motor Assist, ramp, wheel speed PI
   long hist[2][SPEED_WINDOW + 1] = {{0}}; // encoder counts of the last periods, per wheel
   byte k = 0;                             // newest entry in hist
   int target[2] = {0, 0};                 // ramped target speed, mm/s
+  bool stopped[2] = {true, true};         // last command was 0: the next ramp starts from the measured speed
   float integ[2] = {0, 0};                // integral part, duty
   int cmd[2], duty;
   TickType_t wake = xTaskGetTickCount();
@@ -249,7 +247,15 @@ void TaskMotor(void *pvParameters) { // TASK: Motor Assist, ramp, wheel speed PI
     for (byte w = 0; w < 2; w++) { // w = MOTOR_L, MOTOR_R
       float speed = (cnt[w] - hist[w][k]) * mmPerTick / (SPEED_WINDOW * dt); // hist[w][k]: oldest entry
       hist[w][k] = cnt[w];
-      target[w] += constrain(cmd[w] - target[w], -RAMP_STEP, RAMP_STEP);
+      if (cmd[w] == 0) {
+        target[w] = 0; // stop without ramp: PWM 0 brakes the motor (slow decay, current stays in the bridge)
+        stopped[w] = true;
+      }
+      else {
+        if (stopped[w]) { target[w] = constrain((int)speed, -MOT_MAX_MMS, MOT_MAX_MMS); } // restart while rolling: ramp from the measured speed
+        stopped[w] = false;
+        target[w] += constrain(cmd[w] - target[w], -RAMP_STEP, RAMP_STEP);
+      }
       float out = 0;
       if ((target[w] == 0) || (duty == 0)) {
         integ[w] = 0; // stopped: no creeping, no stored integral

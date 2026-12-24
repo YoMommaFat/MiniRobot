@@ -85,6 +85,16 @@ function setupRosSubscribers() {
             console.warn("Invalid sensor JSON:", e);
         }
     });
+    rosTopic('/odom', 'nav_msgs/Odometry').subscribe(showOdom);
+}
+
+// Helyzet a bridge indulása óta: x előre, y balra, θ balra pozitív
+function showOdom(msg) {
+    const p = msg.pose.pose;
+    const th = 2 * Math.atan2(p.orientation.z, p.orientation.w);  // kvaternióból szög (csak z körüli forgás)
+    document.getElementById('odom-x').innerText = Math.round(p.position.x * 1000);
+    document.getElementById('odom-y').innerText = Math.round(p.position.y * 1000);
+    document.getElementById('odom-th').innerText = Math.round(th * 180 / Math.PI);
 }
 
 function showBattery(msg) {

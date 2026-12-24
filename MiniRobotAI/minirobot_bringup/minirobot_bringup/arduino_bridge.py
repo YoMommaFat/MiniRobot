@@ -1,6 +1,6 @@
 import rclpy
 from rclpy.node import Node
-from geometry_msgs.msg import Twist, TransformStamped
+from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import BatteryState
 from std_msgs.msg import ColorRGBA, String, UInt8
@@ -58,10 +58,12 @@ class ArduinoBridge(Node):
         self.mot_pending = False
         self.create_timer(0.01, self.send_pending_mot)
 
-        # --- Internal State ---
-        self.last_x = 0.0
-        self.last_y = 0.0
-        self.last_th = 0.0
+        # --- Odometry state (pose since the bridge started) ---
+        self.x = 0.0
+        self.y = 0.0
+        self.th = 0.0
+        self.last_ticks = None   # previous [left, right] encoder counts
+        self.last_enc_time = 0.0
         
         # Start background thread for reading serial data
         if self.ser:
@@ -155,8 +157,36 @@ class ArduinoBridge(Node):
         self.battery_pub.publish(msg)
 
     def process_odometry(self, val):
-        # Odometry calculation logic will be added here
-        pass
+        now = time.monotonic()
+        if self.last_ticks is None:
+            self.last_ticks, self.last_enc_time = val, now
+            return
+        d_l = val[0] - self.last_ticks[0]
+        d_r = val[1] - self.last_ticks[1]
+        dt = now - self.last_enc_time
+        self.last_ticks, self.last_enc_time = val, now
+        # Arduino reset (counters restart from 0) or a lost gap: skip, the pose stays
+        if abs(d_l) > 2000 or abs(d_r) > 2000 or dt <= 0.0:
+            return
+
+        m_per_tick = 2.0 * math.pi * self.wheel_radius / self.ticks_per_rev
+        ds = (d_l + d_r) / 2.0 * m_per_tick                            # distance of the centre, m
+        dth = (d_r - d_l) * m_per_tick / self.wheel_separation         # rotation, rad (left positive)
+        self.x += ds * math.cos(self.th + dth / 2.0)                   # midpoint heading of the arc
+        self.y += ds * math.sin(self.th + dth / 2.0)
+        self.th = math.atan2(math.sin(self.th + dth), math.cos(self.th + dth))  # -pi..pi
+
+        msg = Odometry()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.frame_id = 'odom'
+        msg.child_frame_id = 'base_link'
+        msg.pose.pose.position.x = self.x
+        msg.pose.pose.position.y = self.y
+        msg.pose.pose.orientation.z = math.sin(self.th / 2.0)   # yaw as a quaternion
+        msg.pose.pose.orientation.w = math.cos(self.th / 2.0)
+        msg.twist.twist.linear.x = ds / dt
+        msg.twist.twist.angular.z = dth / dt
+        self.odom_pub.publish(msg)
 
 def main(args=None):
     rclpy.init(args=args)

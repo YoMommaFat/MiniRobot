@@ -150,7 +150,7 @@ A `setup()`-ban csak 15 ms-nál rövidebb `delay()` használható, mert az ütem
 | Task | Prioritás | Ütem | Stack | Feladat |
 | :--- | :---: | :---: | :---: | :--- |
 | `TaskSensors` | 3 | 96 ms | 512 | Az összes szenzor (16 ADC-csatorna, 2 ütköző, motorhiba-jelek); egyedül ez használja az ADC-t, a soros portra nem ír |
-| `TaskMotor` | 3 | 16 ms | 448 | Motorok ébresztése; a Pi parancsa Motor Assisttal (3.8) és az akkuhoz igazított kitöltéssel; rámpa a célsebességen (`RAMP_STEP` = 12 mm/s / 16 ms, 0 → 250 mm/s kb. 340 ms alatt); kerékenkénti sebességszabályozás: előrecsatolás + PI, a sebesség az utolsó 64 ms enkóderimpulzusaiból; motor PWM kiadása |
+| `TaskMotor` | 3 | 16 ms | 448 | Motorok ébresztése; a Pi parancsa Motor Assisttal (3.8) és az akkuhoz igazított kitöltéssel; rámpa a célsebességen (`RAMP_STEP` = 12 mm/s / 16 ms, 0 → 250 mm/s kb. 340 ms alatt), 0 parancsnál (megállás, cliff, időtúllépés) rámpa nélkül fékez, gurulás közbeni új parancsnál a rámpa a mért sebességről indul; kerékenkénti sebességszabályozás: előrecsatolás + PI, a sebesség az utolsó 64 ms enkóderimpulzusaiból; motor PWM kiadása |
 | `TaskReceive` | 3 | 16 ms | 512 | JSON parancsok fogadása a `Serial2`-n; minden hibátlan parancsnál 48 ms-ra felvillantja a LED2-t |
 | `TaskTelemetry` | 2 | 96 ms | 512 | Az összes telemetria küldése (`enc`, `cliff`, `bump`, `dist`, `pwr`); egyedül ez ír a `Serial2`-re |
 | `TaskPower` | 1 | 192 ms | 512 | Gyűrű indító effekt, bekapcsoló gomb figyelése, kikapcsolás |
