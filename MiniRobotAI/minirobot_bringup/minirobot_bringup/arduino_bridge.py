@@ -1,9 +1,10 @@
 import rclpy
 from rclpy.node import Node
-from geometry_msgs.msg import Twist
+from geometry_msgs.msg import Twist, TransformStamped
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import BatteryState
 from std_msgs.msg import ColorRGBA, String, UInt8
+from tf2_ros import TransformBroadcaster
 import serial
 import json
 import threading
@@ -37,6 +38,7 @@ class ArduinoBridge(Node):
         # --- ROS 2 Interfaces ---
         self.cmd_sub = self.create_subscription(Twist, '/cmd_vel', self.cmd_vel_callback, 10)
         self.odom_pub = self.create_publisher(Odometry, '/odom', 10)
+        self.tf_broadcaster = TransformBroadcaster(self)  # odom -> base_link, the same pose as /odom
         self.battery_pub = self.create_publisher(BatteryState, '/battery_state', 10)
         self.sensor_pub = self.create_publisher(String, '/arduino_sensors', 10)
         # RGB LED-ek (a színkomponensek 0..1 között, az alfát nem használjuk)
@@ -176,17 +178,31 @@ class ArduinoBridge(Node):
         self.y += ds * math.sin(self.th + dth / 2.0)
         self.th = math.atan2(math.sin(self.th + dth), math.cos(self.th + dth))  # -pi..pi
 
+        stamp = self.get_clock().now().to_msg()
+        qz = math.sin(self.th / 2.0)   # yaw as a quaternion
+        qw = math.cos(self.th / 2.0)
+
         msg = Odometry()
-        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.stamp = stamp
         msg.header.frame_id = 'odom'
         msg.child_frame_id = 'base_link'
         msg.pose.pose.position.x = self.x
         msg.pose.pose.position.y = self.y
-        msg.pose.pose.orientation.z = math.sin(self.th / 2.0)   # yaw as a quaternion
-        msg.pose.pose.orientation.w = math.cos(self.th / 2.0)
+        msg.pose.pose.orientation.z = qz
+        msg.pose.pose.orientation.w = qw
         msg.twist.twist.linear.x = ds / dt
         msg.twist.twist.angular.z = dth / dt
         self.odom_pub.publish(msg)
+
+        tf = TransformStamped()
+        tf.header.stamp = stamp
+        tf.header.frame_id = 'odom'
+        tf.child_frame_id = 'base_link'
+        tf.transform.translation.x = self.x
+        tf.transform.translation.y = self.y
+        tf.transform.rotation.z = qz
+        tf.transform.rotation.w = qw
+        self.tf_broadcaster.sendTransform(tf)
 
 def main(args=None):
     rclpy.init(args=args)

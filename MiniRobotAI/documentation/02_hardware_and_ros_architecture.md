@@ -24,7 +24,7 @@ Az Arduino a 64 bájtos soros vevőpufferét 16 ms-onként üríti, a LED-szalag
 * **Keréksugár (`wheel_radius`):** `0.020 m` (20 mm, átmérő: 40 mm)
 * **Nyomtáv (`wheel_separation`):** `0.092 m` (92 mm)
 * **Enkóder felbontás (`ticks_per_rev`):** `2772` impulzus / kerékfordulat (4x dekódolás; egyszeres feldolgozásnál 693: 7 PPR × 99,002 áttétel)
-* **Kereksebesség-korlát (`max_wheel_mms`):** `250 mm/s` (terheletlen maximum 6 V-on kb. 350 mm/s)
+* **Kereksebesség-korlát (`max_wheel_mms`):** `250 mm/s` (terheletlen maximum 6 V-on kb. 315 mm/s)
 
 ---
 
@@ -40,6 +40,7 @@ Az Arduino a 64 bájtos soros vevőpufferét 16 ms-onként üríti, a LED-szalag
 | `"stat"` | `[assist, fault]` | `/arduino_sensors` | `std_msgs/msg/String` (JSON) | Web UI: az érvényes Motor Assist mód (aktív gomb) és a motorhiba (0. bit bal, 1. bit jobb). |
 | `"enc"` | `[encL, encR]` | `/arduino_sensors` | `std_msgs/msg/String` (JSON) | Web UI kerékjeladó-számlálók (`Enc L`, `Enc R`). |
 | `"enc"` | `[encL, encR]` | `/odom` | `nav_msgs/msg/Odometry` | Odometria a bridge indulása óta: helyzet (`x` előre, `y` balra, m), irány (θ, balra pozitív, kvaternióként) és sebesség (`linear.x`, `angular.z`), `frame_id` = `odom`, `child_frame_id` = `base_link`. A két számláló változásából számol (kerék Ø40 mm, nyomtáv 92 mm, 2772 impulzus/fordulat); 2000 impulzusnál nagyobb ugrást (Arduino-reset) kihagy. Web UI: `Pos X`, `Pos Y` mm-ben, `Pos θ` fokban. |
+| `"enc"` | `[encL, encR]` | `/tf` | `tf2_msgs/msg/TFMessage` | Az `odom` → `base_link` transzformáció, ugyanazzal a helyzettel és időbélyeggel, mint az `/odom` (RViz, navigáció). |
 
 ---
 
