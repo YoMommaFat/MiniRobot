@@ -390,9 +390,9 @@ progress.low { accent-color: #f00; }
 
 .sensor-map {
     position: relative;
-    width: 120px;
-    height: 120px;
-    margin: 0 auto 15px; /* same place as the joystick in the middle column */
+    width: 122px;
+    height: 122px;
+    margin: 0 auto 15px; /* same height as the joystick (120 px + 1 px border): the text below starts on the same line */
 }
 .bot-body {
     width: 100px;
@@ -400,8 +400,8 @@ progress.low { accent-color: #f00; }
     border: 2px dashed #0f0;
     border-radius: 50%;
     position: absolute;
-    top: 10px;
-    left: 10px;
+    top: 9px; /* centred: (122 - 104) / 2 */
+    left: 9px;
     background: rgba(0, 255, 0, 0.05);
 }
 
@@ -411,12 +411,12 @@ progress.low { accent-color: #f00; }
 
 .bumper { 
     position: absolute; 
-    width: 106px; 
-    height: 106px; 
+    width: 110px; 
+    height: 110px; 
     border-radius: 50%; 
     border: 4px solid transparent; 
-    top: -7px; 
-    left: -7px; 
+    top: -9px; 
+    left: -9px; 
 }
 .bumper-left { border-top-color: #555; border-left-color: #555; clip-path: inset(0 50% 50% 0); }
 .bumper-right { border-top-color: #555; border-right-color: #555; clip-path: inset(0 0 50% 50%); }
@@ -424,7 +424,7 @@ progress.low { accent-color: #f00; }
 .bumper.active { border-color: #f00; filter: drop-shadow(0 0 10px #f00); }
 
 #joystick-zone { width: 120px; height: 120px; position: relative; background: rgba(0,255,0,0.05); border-radius: 50%; border: 1px dashed #0f0; margin-bottom: 15px; }
-.odom-data { margin-top: 5px; font-size: 14px; color: #ccc; }
+.odom-data { font-size: 14px; color: #ccc; }
 .odom-data span { color: #fff; }
 
 /* RGB LED vezérlés */
