@@ -24,6 +24,7 @@
 #define ASSIST_CLIFF 2
 
 volatile bool shutDown = false; // set by the pdn command, starts the power-down countdown in TaskPower
+volatile bool startupDone = false; // set by TaskPower after the startup effect; TaskReceive reads commands only then
 volatile int motorCmdL = 0;     // motor command from the Pi; accessed only via set/getMotorCmd
 volatile int motorCmdR = 0;
 volatile TickType_t motorCmdTick = 0; // tick of the last motor command
@@ -121,7 +122,6 @@ void TaskReceive(void *pvParameters) { // TASK: receives the JSON commands
   (void) pvParameters;
   long color;
   int pwmL, pwmR, time;
-  int lastL = 0, lastR = 0; // last printed mot command
   String command;
   StaticJsonDocument<100> doc;
   static char line[80]; // one command line (the longest command is about 40 characters)
@@ -129,6 +129,12 @@ void TaskReceive(void *pvParameters) { // TASK: receives the JSON commands
   bool tooLong = false; // the line did not fit: drop it up to the next line end
   TickType_t flashStart = 0;
   Serial.println("Receive task: running.");
+  while (!startupDone) { pause(PAUSE_RCV); } // the LED updates of the startup effect corrupt the incoming bytes
+  char last = '\n';
+  while (PI_SERIAL.available()) { last = PI_SERIAL.read(); } // drop what arrived meanwhile
+  while (last != '\n') { // the flush cut a line: drop its rest, it arrives within a few ms
+    if (PI_SERIAL.available()) { last = PI_SERIAL.read(); } else { pause(PAUSE_RCV); }
+  }
 
   while (1) {
     while (PI_SERIAL.available()) { // reads only bytes that have already arrived, never waits
@@ -149,7 +155,7 @@ void TaskReceive(void *pvParameters) { // TASK: receives the JSON commands
         led2.on();
         flashStart = xTaskGetTickCount();
         command = doc["cmd"].as<String>();
-        if (command != "mot") { // mot is printed below, only when it changes
+        if (command != "mot") { // mot is not printed: it comes up to 20 times per second
           Serial.print("cmd = ");
           Serial.print(command);
           Serial.print(", ");
@@ -157,12 +163,6 @@ void TaskReceive(void *pvParameters) { // TASK: receives the JSON commands
         if (command == "mot") {
           pwmL = doc["val"][0].as<int>();
           pwmR = doc["val"][1].as<int>();
-          if ((pwmL != lastL) || (pwmR != lastR)) { // the bridge resends it every 200 ms
-            Serial.print("cmd = mot, val = "); Serial.print(pwmL);
-            Serial.print(", "); Serial.println(pwmR);
-            lastL = pwmL;
-            lastR = pwmR;
-          }
           pwmL = constrain(pwmL, -MOT_MAX_MMS, MOT_MAX_MMS); // wheel speeds in mm/s
           pwmR = constrain(pwmR, -MOT_MAX_MMS, MOT_MAX_MMS);
           setMotorCmd(pwmL, pwmR);
@@ -324,6 +324,8 @@ void TaskPower(void *pvParameters) { // TASK: ring startup effect, power button 
     for(int j = 0; j < LED_RING; j++) { strip.setPixelColor(LED_RING_FIRST + j, 0, 0, i); }
     strip.show(); delay(5);
   }
+  startupDone = true;
+  Serial.println("System ready.");
 
   while(1) {
     if(digitalRead(PAR_BTN) || shutDown) {  // button held or pdn: one more red ring LED per step

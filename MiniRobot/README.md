@@ -151,7 +151,7 @@ A `setup()`-ban csak 15 ms-nál rövidebb `delay()` használható, mert az ütem
 | :--- | :---: | :---: | :---: | :--- |
 | `TaskSensors` | 3 | 96 ms | 512 | Az összes szenzor (16 ADC-csatorna, 2 ütköző, motorhiba-jelek); egyedül ez használja az ADC-t, a soros portra nem ír |
 | `TaskMotor` | 3 | 16 ms | 448 | Motorok ébresztése; a Pi parancsa Motor Assisttal (3.8) és az akkuhoz igazított kitöltéssel; rámpa a célsebességen (`RAMP_STEP` = 12 mm/s / 16 ms, 0 → 250 mm/s kb. 340 ms alatt), 0 parancsnál (megállás, cliff, időtúllépés) rámpa nélkül fékez, gurulás közbeni új parancsnál a rámpa a mért sebességről indul; kerékenkénti sebességszabályozás: előrecsatolás + PI, a sebesség az utolsó 64 ms enkóderimpulzusaiból; motor PWM kiadása |
-| `TaskReceive` | 3 | 16 ms | 512 | JSON parancsok fogadása a `Serial2`-n; minden hibátlan parancsnál 48 ms-ra felvillantja a LED2-t |
+| `TaskReceive` | 3 | 16 ms | 512 | JSON parancsok fogadása a `Serial2`-n, csak a gyűrű indító effektje után (a LED-frissítés közben érkező bájtok elvesznének; az addig jött adatot eldobja); minden hibátlan parancsnál 48 ms-ra felvillantja a LED2-t |
 | `TaskTelemetry` | 2 | 96 ms | 512 | Az összes telemetria küldése (`enc`, `cliff`, `bump`, `dist`, `pwr`); egyedül ez ír a `Serial2`-re |
 | `TaskPower` | 1 | 192 ms | 512 | Gyűrű indító effekt, bekapcsoló gomb figyelése, kikapcsolás |
 | `TaskBlink` | 1 | 496 ms | 192 | A sárga LED1 váltogatása (debug: ha villog, az ütemező fut) |
@@ -204,8 +204,8 @@ Mindkét áramméréskor 1 A áram 1 V-ot ad az ADC bemenetén. A 2S LiPo tartom
 
 ### 3.7 Debug kiírások (`Serial`, UART0)
 
-* Induláskor minden task kiírja, hogy elindult (pl. `Telemetry task: running.`).
-* A `TaskReceive` minden fogadott parancsot visszaír (`cmd = mot, val = 50, 50`), hibás JSON esetén a hibát.
+* Induláskor minden task kiírja, hogy elindult (pl. `Telemetry task: running.`), a gyűrű indító effektje után pedig `System ready.` jelzi, hogy a robot parancsot fogad.
+* A `TaskReceive` a fogadott parancsokat visszaírja (pl. `cmd = ledL, val = 16711680`), a `mot` kivételével, mert az másodpercenként akár 20-szor jön; hibás JSON esetén a hibát.
 * Kikapcsoláskor: `Powering down now.`
 * Végzetes hibánál: `FATAL: stack overflow in task <név>` vagy `FATAL: out of memory` (lásd 3.10).
 

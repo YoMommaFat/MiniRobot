@@ -440,9 +440,9 @@ A mikrovezérlő `USART2` portja a Raspberry Pi **GPIO 14 (TXD)** és **GPIO 15 
 
 ---
 
-## 11. Asztali ikonok (Start, Stop, Update)
+## 11. Asztali ikonok (Start, Stop, Update, Display)
 
-Három ikon a robot indításához, leállításához és a kód frissítéséhez. Másold be egyben:
+Négy ikon a robot indításához, leállításához, a kód frissítéséhez és a kijelző megnyitásához a nagy monitoron. Másold be egyben:
 ```bash
 mkdir -p ~/.local/share/applications
 cat > ~/minirobot-update.sh <<'EOF'
@@ -473,5 +473,14 @@ Exec=bash /home/robot/minirobot-update.sh
 Icon=media-record
 Terminal=true
 EOF
+cat > ~/.local/share/applications/minirobot-display.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=MiniRobot Display
+Exec=chromium-browser --user-data-dir=/home/robot/snap/chromium/common/minirobot-face-window --app=file:///home/robot/minirobot/web_ui/index.html --window-position=100,100 --window-size=568,911
+Icon=video-display
+Terminal=false
+EOF
 ```
+A **Display** ikon a robot kijelzőjének oldalát a Full HD monitoron, 480×800-as ablakban nyitja meg, a robot kijelzőjével egy időben is. A `--window-size` a címsort, a keretet és az árnyékot is tartalmazza, ezért nagyobb 480×800-nál. Külön Chromium-profilt használ, különben egy már futó kioszk elnyelné a kapcsolókat. A profil neve `minirobot-face`-szel kezdődik, így a **Stop** ezt az ablakot is bezárja.
 Kitűzés a bal oldali sávra: **Show Apps**, keresés: `MiniRobot`, az ikonon jobb gomb, **Pin to Dash**. Frissítés után a robotot a **Stop**, majd a **Start** ikonnal kell újraindítani.

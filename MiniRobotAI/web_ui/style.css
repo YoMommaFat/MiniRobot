@@ -383,7 +383,7 @@ body.debug-active #debug-panel {
 .debug-col:last-child { border-right: none; }
 .debug-col h3 { margin-top: 0; margin-bottom: 12px; color: #fff; font-size: 15px; text-decoration: underline; text-align: center; }
 
-.battery-container { width: 100%; text-align: center; margin-bottom: 15px; font-size: 14px; }
+.battery-container { width: 100%; text-align: center; font-size: 14px; }
 .custom-progress { width: 100%; height: 8px; background-color: #333; border-radius: 3px; overflow: hidden; border: 1px solid #555; }
 .custom-progress-fill { height: 100%; width: 0%; background-color: #0f0; transition: width 0.3s ease, background-color 0.3s ease; }
 progress.low { accent-color: #f00; }
@@ -392,7 +392,7 @@ progress.low { accent-color: #f00; }
     position: relative;
     width: 120px;
     height: 120px;
-    margin: 10px auto;
+    margin: 0 auto 15px; /* same place as the joystick in the middle column */
 }
 .bot-body {
     width: 100px;
@@ -424,10 +424,11 @@ progress.low { accent-color: #f00; }
 .bumper.active { border-color: #f00; filter: drop-shadow(0 0 10px #f00); }
 
 #joystick-zone { width: 120px; height: 120px; position: relative; background: rgba(0,255,0,0.05); border-radius: 50%; border: 1px dashed #0f0; margin-bottom: 15px; }
-.odom-data { margin-top: 5px; font-size: 14px; }
+.odom-data { margin-top: 5px; font-size: 14px; color: #ccc; }
+.odom-data span { color: #fff; }
 
 /* RGB LED vezérlés */
-.led-control { width: 100%; margin-bottom: 12px; font-size: 13px; color: #aaa; }
+.led-control { width: 100%; margin-bottom: 12px; font-size: 13px; color: #ccc; }
 .led-row { margin-bottom: 4px; }
 .hue-slider {
     -webkit-appearance: none;
@@ -448,11 +449,11 @@ progress.low { accent-color: #f00; }
 }
 .led-presets { display: flex; gap: 4px; justify-content: space-between; }
 .led-presets button { width: 24px; height: 24px; padding: 0; border: 1px solid #555; border-radius: 50%; }
-.led-presets button.off { width: auto; padding: 0 6px; border-radius: 12px; background: #222; font-size: 11px; }
+.led-presets button.off { background: #222; } /* LEDs off */
 
 .assist-row { display: flex; gap: 4px; justify-content: space-between; margin-bottom: 6px; }
-.assist-btn { flex: 1; padding: 4px 0; font-size: 11px; background: #222; color: #aaa; border: 1px solid #555; border-radius: 4px; }
+.assist-btn { flex: 1; padding: 4px 0; font-size: 11px; background: #222; color: #ccc; border: 1px solid #555; border-radius: 4px; }
 .assist-btn.active { background: #060; color: #fff; border-color: #0f0; }
 
-.panic-btn { background: #800; color: #fff; font-weight: bold; border: 2px solid #f00; padding: 10px 20px; border-radius: 5px; font-size: 14px; cursor: pointer; transition: 0.2s; }
+.panic-btn { margin-top: 50px; background: #800; color: #fff; font-weight: bold; border: 2px solid #f00; padding: 10px 20px; border-radius: 5px; font-size: 14px; cursor: pointer; transition: 0.2s; } /* margin: about three text lines */
 .panic-btn:hover { background: #f00; box-shadow: 0 0 20px #f00; }
