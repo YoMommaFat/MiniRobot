@@ -348,6 +348,26 @@ Ellenőrzés: a `sudo libinput list-devices | grep -A14 ADS7846 | grep Calibrati
 
 Az Ubuntu saját WM8960 driverét használjuk. A gyári `wm8960-soundcard` overlay-ben az MCLK órajel nem a kodek csomópontján van megadva, ezért javított overlay-t készítünk `wm8960-fixed` néven (így egy Ubuntu-frissítés nem írja felül).
 
+### 9.0 Bekötés
+A HAT nem ül közvetlenül a Pi-n, mert a tüskesort a kijelző foglalja; kb. 18 cm-es vezetékeken csatlakozik. A HAT oldalán egy szalagkábel csatlakozója van, amelyből csak a szükséges erek maradnak meg (2, 3, 4, 5, 9, 12, 14, 20, 25, 30, 34, 35, 38, 39, 40), a Pi oldalán az erek a tüskékre vannak forrasztva. Minden jelvezeték egy saját, vele együtt sodort GND-érrel fut, így a jel visszatérő árama mellette folyik, a két lap földje pedig sok párhuzamos éren kapcsolódik. Az ereket egy kötegben kell tartani. A soros port vezetékei (sárga) nem a HAT-hez mennek, lásd a [10. fejezetet](#10-soros-port-uart-az-arduinóhoz).
+
+![WM8960 Audio HAT bekötése](images/minirobot_audio_hat_wiring.png)
+
+| Jel | Pi tüske | Sodrott GND |
+|---|---|---|
+| SDA | 3 | 9 |
+| SCL | 5 | 14 |
+| BCLK | 12 | 20 |
+| LRCLK | 35 | 30 |
+| ADCDAT | 38 | 34 |
+| DACDAT | 40 | 39 |
+| 5V | 2 (a HAT 2-es és 4-es ere) | – |
+| GND | 25 | – |
+
+A HAT és a Pi tüskeszáma minden érnél azonos, kivéve a HAT 4-es erét, amely a Pi 2-es tüskéjére megy. A 3,3 V-ot a HAT a saját stabilizátorával állítja elő, ezt nem kell bekötni.
+
+Ha a hang elnémul vagy a mikrofon nem működik, áramtalanítás előtt mentsd el az `i2cdetect -y 1` és a `dmesg | grep -i -e wm8960 -e i2c` kimenetét.
+
 ### 9.1 Javított overlay készítése
 ```bash
 sudo apt install -y device-tree-compiler
@@ -417,7 +437,7 @@ sudo alsactl store
 
 ## 10. Soros Port (UART) az Arduinóhoz
 
-A mikrovezérlő `USART2` portja a Raspberry Pi **GPIO 14 (TXD)** és **GPIO 15 (RXD)** lábaira van kötve, Linux alatt ez a `/dev/ttyAMA0`. Ezen megy a JSON kommunikáció: a Pi parancsokat küld (motor, LED), az Arduino folyamatosan küldi a szenzoradatokat.
+A mikrovezérlő `USART2` portja a Raspberry Pi **GPIO 14 (TXD, 8-as tüske)** és **GPIO 15 (RXD, 10-es tüske)** lábaira van kötve (GND: 6-os, 5V: 4-es tüske), Linux alatt ez a `/dev/ttyAMA0`. Ezen megy a JSON kommunikáció: a Pi parancsokat küld (motor, LED), az Arduino folyamatosan küldi a szenzoradatokat.
 
 1. **UART bekapcsolása.** A port alapból ki van kapcsolva. A `/boot/firmware/config.txt` végére (`sudo nano /boot/firmware/config.txt`) írd be:
    ```ini
