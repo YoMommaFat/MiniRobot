@@ -43,19 +43,21 @@ tmux send-keys -t $SESSION:0.3 "$INIT_CMD" C-m
 tmux send-keys -t $SESSION:0.3 "clear" C-m
 tmux send-keys -t $SESSION:0.3 "python3 face_node.py" C-m
 
-# 5. Ablak (Új fül) - Webes Kijelző (Chromium)
-tmux new-window -t $SESSION:1 -n "WebUI"
+# 1. Ablak (Új fül) - ROS Híd, Arduino, Testbeszéd és Webes Kijelző (2x2)
+tmux new-window -t $SESSION:1 -n "ROS_Bridge"
+tmux split-window -h -t $SESSION:1
+tmux split-window -v -t $SESSION:1.0
+tmux split-window -v -t $SESSION:1.2
+# Bal fent: rosbridge_server (hivatalos ROS 2 WebSocket API)
+tmux send-keys -t $SESSION:1.0 "source /opt/ros/jazzy/setup.bash && ros2 launch rosbridge_server rosbridge_websocket_launch.xml" C-m
+# Bal lent: behavior_node.py (mikromozdulatok, LED-színek, az ágens mozgásparancsai)
+tmux send-keys -t $SESSION:1.1 "source /opt/ros/jazzy/setup.bash && cd ~/minirobot && python3 behavior_node.py" C-m
+# Jobb fent: arduino_bridge.py (Hardver kommunikáció)
+tmux send-keys -t $SESSION:1.2 "source /opt/ros/jazzy/setup.bash && cd ~/minirobot && python3 minirobot_bringup/minirobot_bringup/arduino_bridge.py" C-m
+# Jobb lent: Webes Kijelző (Chromium), ideiglenesen itt
 # Várunk 2 másodpercet, hogy a face_node biztosan elinduljon a 8765-ös porton.
 # Az arc teljes képernyőn (kiosk) jelenik meg; külön profil, hogy egy már futó Chromium ne nyelje el a kapcsolókat.
-tmux send-keys -t $SESSION:1 "sleep 2 && chromium-browser --user-data-dir=$HOME/snap/chromium/common/minirobot-face --kiosk --app=file:///home/robot/minirobot/web_ui/index.html" C-m
-
-# 6. Ablak (Új fül) - ROS Híd és Arduino Kapcsolat
-tmux new-window -t $SESSION:2 -n "ROS_Bridge"
-tmux split-window -h -t $SESSION:2
-# Bal panel: rosbridge_server (hivatalos ROS 2 WebSocket API)
-tmux send-keys -t $SESSION:2.0 "source /opt/ros/jazzy/setup.bash && ros2 launch rosbridge_server rosbridge_websocket_launch.xml" C-m
-# Jobb panel: arduino_bridge.py (Hardver kommunikáció)
-tmux send-keys -t $SESSION:2.1 "source /opt/ros/jazzy/setup.bash && cd ~/minirobot && python3 minirobot_bringup/minirobot_bringup/arduino_bridge.py" C-m
+tmux send-keys -t $SESSION:1.3 "sleep 2 && chromium-browser --user-data-dir=$HOME/snap/chromium/common/minirobot-face --kiosk --app=file:///home/robot/minirobot/web_ui/index.html" C-m
 
 # Visszaváltunk az első (0.) ablakra, ahol a 4 log panel van
 tmux select-window -t $SESSION:0

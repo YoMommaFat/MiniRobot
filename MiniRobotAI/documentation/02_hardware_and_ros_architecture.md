@@ -85,3 +85,82 @@ A robot váltott beszéddel működik: amíg a kérdésen dolgozik és válaszol
 A mikrofon állapotát az ASR a `/mic_open` topikon teszi közzé (a később induló csomópontok is megkapják az utolsó értéket). A „Figyelek” felirat kizárólag ebből jön, így pontosan akkor jelenik meg, amikor a robot ténylegesen figyel. A `/robot_mouth` a száj mozgását és a „Beszélek” feliratot indítja, akkor, amikor az első hang ténylegesen megszólal; a beszéd végén a felirat eltűnik, és a mikrofon kinyílásakor jön a „Figyelek”.
 
 Alvás közben az arc kék, csukott szemű, alatta az Ébredj gomb látszik. Ébredéskor (`BOOTING`) az arc szívszemes, figyeléskor (`LISTENING`) alaparcra vált, így a válasz érzelme nem marad az arcon.
+
+---
+
+## 5. Testbeszéd és Mozgás (`behavior_node`) – terv
+
+Ez a fejezet tervet ír le, a csomópont még nem készült el.
+
+A Gemini válaszideje 1–3 másodperc, ezért az ágens nem vezérli közvetlenül a kerekeket: csak eldönti, mit tegyen a robot. A mozdulatokat a `behavior_node.py` hajtja végre helyben, zárt hurokban, az `/odom` alapján, és a `/cmd_vel`-re publikál. A szakadék és az ütközés elleni védelmet továbbra is a firmware Motor Assist funkciója adja.
+
+| Irány | ROS 2 Topik | Üzenettípus | Szerep |
+| :--- | :--- | :--- | :--- |
+| be | `/cmd_face` | `std_msgs/msg/String` | Az állapotkód (amelyet a `tts_node` a válasz elejéről levág) egy rövid mikromozdulatot indít. |
+| be | `/cmd_motion` | `std_msgs/msg/String` (JSON) | Az ágens eszközeinek parancsai, például `{"turn":90}`, `{"move":-20}`, `{"stop":true}`. |
+| be | `/cmd_led` | `std_msgs/msg/String` (JSON) | Az ágens LED-parancsai: kézi szín, például `{"left":"red","right":"red"}`, vagy vissza automatára: `{"auto":true}`. |
+| be | `/odom` | `nav_msgs/msg/Odometry` | A mozdulatok zárt hurkú végrehajtása (elfordulás szöge, megtett út). |
+| be | `/robot_state` | `std_msgs/msg/String` | `SLEEPING` esetén megáll, és az `AWAKE` jelig nem mozog. |
+| be | `/cmd_vel_manual`, `/led_left_manual`, `/led_right_manual` | mint a kézi parancsoké | A webes felület kézi parancsai: megszakítják a futó mozdulatot (5.3). |
+| ki | `/cmd_vel` | `geometry_msgs/msg/Twist` | Sebességparancs a hídnak; csak mozdulat közben publikál, a végén 0-t küld. |
+| ki | `/led_left`, `/led_right` | `std_msgs/msg/ColorRGBA` | A fedélzeti LED-ek színe az arc színével együtt változik (5.1). |
+
+### 5.1 Mikromozdulatok és LED-színek az állapotkódokhoz
+
+A mozdulat a válasz elején, az arccal együtt indul, nem igényel külön Gemini-kört, és mindig visszatér az alaphelyzetbe. Az értékek kiindulási javaslatok, a valódi roboton hangolandók.
+
+| Állapotkód | Mozdulat | Szín (arc és LED) |
+| :--- | :--- | :--- |
+| `READY` | nincs | cián |
+| `THINKING` | nincs | cián az arcon, sárga a LED-en |
+| `SUCCESS` | örömtánc: kétszer ±10° gyors fordulás, majd vissza középre | zöld |
+| `CONFUSED` | lassú, egyszeri ±5° ingás, majd vissza középre | cián |
+| `CURIOSITY` | 2 cm előre, majd vissza | cián |
+| `OBSERVING` | lassú körbenézés ±15°-ban, majd vissza középre | cián |
+| `AFFECTION` | 3 cm-es odagurulás, majd lassú visszagurulás | rózsaszín |
+| `WINK` | egyszeri gyors ±8° rándulás, majd vissza középre | cián |
+| `SORRY` | 2 cm hátrálás, majd lassan vissza | cián |
+| `ALERT` | azonnali megállás | piros |
+
+Alvás közben (`SLEEPING`) a LED-ek halvány kéken világítanak, ahogy az arc is kék. A színek a [`face.js`](../web_ui/face.js) értékeit követik.
+
+A LED-eknek két üzemmódja van. Automata módban (alapértelmezett, újraindításkor mindig ez) a szín az állapotkódot követi. Kézi módban a felhasználó kérésére az ágens állítja a színt (5.2), és a `behavior_node` nem színez, amíg az ágens vissza nem kapcsolja automatára.
+
+### 5.2 Az ágens eszközei
+
+Az eszközök a `go_to_sleep`-hez hasonló LangChain-eszközök (`@tool`) az [`agent.py`](../agent.py)-ban, és a `/cmd_motion`, illetve a `/cmd_led` topikra küldenek parancsot. Akkor használja őket, ha a felhasználó kéri, vagy a helyzet megkívánja.
+
+| Eszköz | Hatás |
+| :--- | :--- |
+| `turn(fok)` | Elfordulás helyben, balra pozitív, legfeljebb ±180°. |
+| `move(cm)` | Egyenes mozgás, előre pozitív, legfeljebb ±50 cm. |
+| `stop()` | A futó mozdulat megszakítása. |
+| `set_led(bal, jobb)` | A LED-ek kézi színe a felhasználó kérésére; kézi módba kapcsol. |
+| `led_auto()` | Vissza automata LED-módba. |
+| `look_at_speaker()` | Odafordulás a beszélő felé a sztereó mikrofon iránybecslése alapján (később, a mikrofonos iránymérés után). |
+
+### 5.3 Szabályok
+
+* Új parancs vagy állapotkód érkezésekor a futó mozdulat megszakad, és az új indul; sor nincs, a régi elvész.
+* Nyugalomban a csomópont megjegyzi az alaphelyzetet (helyzet és irány az `/odom`-ból). A mikromozdulatok ehhez képest mozognak, és ide térnek vissza; ha egy másik mikromozdulat szakítja meg őket, az új is ide tér vissza, így a robot nem vándorol el.
+* Az ágens eszközei (`turn`, `move`, `stop`) után ott lesz az új alaphelyzet, ahol a mozdulat véget ért.
+* A sebesség korlátozott: egyenesen legfeljebb 100 mm/s, forgásban legfeljebb 90°/s.
+* Alvás közben nincs mozgás.
+* A kézi vezérlés nyer. A webes joystick a `/cmd_vel_manual`, a LED-vezérlő a `/led_left_manual`, `/led_right_manual` topikra küld. A híd ezekre is feliratkozik, és ha az utolsó kézi parancs óta 5 másodpercnél kevesebb telt el, csak a kézi parancsot követi. A `behavior_node` kézi parancsra megszakítja a futó mozdulatot, és 5 másodpercig nem mozgat és nem színez.
+
+### 5.4 Állapotsor az ágensnek
+
+Az ágens a test állapotát egy rövid állapotsorból ismeri, amelyet az [`agent.py`](../agent.py) az `/arduino_sensors` és az `/odom` utolsó értékeiből állít össze, és minden kérdés elé ír. Ehhez nem kell külön Gemini-kör. Az állapotsor csak az aktuális kérésbe kerül, a beszélgetés emlékezetébe a sima kérdés megy, így nem halmozódik.
+
+Példa: `[akku 7,4 V | ütköző: – | szakadék: BE 12, KE 410, JE 398, BH 402, KH 415, JH 390 | Assist: ALL | hiba: – | x 0,12 m, y 0,03 m, θ 15°]`
+
+| Mező | Forrás | Jelentés |
+| :--- | :--- | :--- |
+| akku | `pwr` | Akkufeszültség V-ban. |
+| ütköző | `bump` | A jelző ütköző oldala (bal, jobb), vagy `–`. |
+| szakadék | `cliff` | Mind a 6 érzékelő nyers értéke (0–1023): BE, KE, JE = bal, középső, jobb első; BH, KH, JH = bal, középső, jobb hátsó. 32 alatt az érzékelő alatt nincs talaj. |
+| Assist | `stat` | Motor Assist mód: OFF, BUMP, CLIFF, ALL. |
+| hiba | `stat` | Motorhiba oldala, vagy `–`. |
+| x, y, θ | `/odom` | Helyzet a bridge indulása óta: x előre, y balra, θ balra pozitív. |
+
+A mezők magyarázata a rendszerpromptba ([`robot_prompt.json`](../robot_prompt.json)) kerül; hogy mit kezd az adatokkal, azt az ágens dönti el. Becsült többlet kérésenként kb. 250 token (magyarázat kb. 150–200, állapotsor kb. 50–70).

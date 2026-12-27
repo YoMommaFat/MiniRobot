@@ -1,6 +1,6 @@
 # MiniRobot – Rendszer Indítási Útmutató (Napi használat)
 
-Ez a leírás összefoglalja, hogyan kell a nulláról, a gép bekapcsolása után elindítani a teljes mesterséges intelligencia rendszert (a ROS 2 hálózatot, az LLM Agyat, a TTS Szájat, az ASR Fület, a Grafikus Arcot és a Hardveres Hidat).
+Ez a leírás összefoglalja, hogyan kell a nulláról, a gép bekapcsolása után elindítani a teljes mesterséges intelligencia rendszert (a ROS 2 hálózatot, az LLM Agyat, a TTS Szájat, az ASR Fület, a Grafikus Arcot, a Hardveres Hidat és a Testbeszédet).
 
 ---
 
@@ -17,9 +17,9 @@ Ez a leírás összefoglalja, hogyan kell a nulláról, a gép bekapcsolása ut�
 
 ---
 
-## 2. A Rendszer Indítása (A 6 pillér)
+## 2. A Rendszer Indítása (A 7 pillér)
 
-A moduláris ROS 2 hálózat miatt a robot „szervei” különálló terminál ablakokban futnak. **Nyiss 6 terminált, és indítsd el őket az alábbi sorrendben:**
+A moduláris ROS 2 hálózat miatt a robot „szervei” különálló terminál ablakokban futnak. **Nyiss 7 terminált, és indítsd el őket az alábbi sorrendben:**
 
 ### 1. Terminál: Az Agy (LLM)
 Ez a script kapcsolódik a felhőhöz, és ez irányítja a logikát.
@@ -60,11 +60,17 @@ Ez a script kommunikál a fizikai robottal a soros porton, és kiküldi a szenzo
 python3 minirobot_bringup/minirobot_bringup/arduino_bridge.py
 ```
 
+### 7. Terminál: A Testbeszéd (`behavior_node`)
+Ez a modul az állapotkódokra mikromozdulatot és LED-színt ad, és végrehajtja az ágens mozgás- és LED-parancsait (lásd a [hardver és ROS architektúra](02_hardware_and_ros_architecture.md) 5. fejezetét).
+```bash
+python3 behavior_node.py
+```
+
 ---
 
 ## 3. Használat
 
-Amint mind a 6 terminál fut:
+Amint mind a 7 terminál fut:
 1. Csak kezdj el beszélni a mikrofonba magyarul.
 2. Ha befejezted a mondatot, tarts egy nagyon pici szünetet.
 3. A 3. terminálban látni fogod, hogy felismerte a hangot, majd az 1. terminálban az AI generálja a választ.
@@ -78,16 +84,16 @@ Ha azt mondod neki, hogy aludjon vagy pihenjen, elköszön és elalszik: ilyenko
 ---
 
 ## 4. Leállítás
-Ha végrehajtottad a napi teszteket, mind a hat terminálban a **`Ctrl + C`** megnyomásával állíthatod le a rendszereket. Ha valamelyik folyamat beragadna, használd a **`Ctrl + Z`**, majd a `kill -9 %1` parancsokat.
+Ha végrehajtottad a napi teszteket, mind a hét terminálban a **`Ctrl + C`** megnyomásával állíthatod le a rendszereket. Ha valamelyik folyamat beragadna, használd a **`Ctrl + Z`**, majd a `kill -9 %1` parancsokat.
 
 ---
 
 ## 5. Automatizált indítás és Haladó parancsok
 
-Ha nem szeretnél kézzel megnyitni 6 terminált minden alkalommal, az alábbi parancsokkal automatizálhatod a folyamatokat.
+Ha nem szeretnél kézzel megnyitni 7 terminált minden alkalommal, az alábbi parancsokkal automatizálhatod a folyamatokat.
 
 ### A teljes rendszer automatikus indítása (háttérben)
-A moduláris ROS 2 hálózat (Agy, Száj, Fül, Arc, ROS Híd, Arduino Híd) elindítható egyetlen szkripttel a háttérben, a `tmux` terminál multiplexer segítségével:
+A moduláris ROS 2 hálózat (Agy, Száj, Fül, Arc, ROS Híd, Arduino Híd, Testbeszéd) elindítható egyetlen szkripttel a háttérben, a `tmux` terminál multiplexer segítségével:
 ```bash
 cd ~/minirobot
 ./start_tmux.sh
@@ -95,7 +101,7 @@ cd ~/minirobot
 *(Ha bele akarsz nézni a futó háttérfolyamatokba, használd a `tmux attach -t minirobot` parancsot).*
 
 **Navigáció a `tmux` fülek (ablakok) között:**
-A szkript 3 fület hoz létre (`0`: AI, `1`: WebUI, `2`: ROS_Bridge). Váltani köztük a **`Ctrl+b`** (egyszerre lenyomva, majd elengedve), utána pedig a **`0`**, **`1`**, vagy **`2`** gomb megnyomásával tudsz.
+A szkript 2 fület hoz létre: `0`: AI (Agy, Száj, Fül, Arc), `1`: ROS_Bridge (ROS Híd, Testbeszéd, Arduino Híd és a Chromium). Váltani köztük a **`Ctrl+b`** (egyszerre lenyomva, majd elengedve), utána pedig a **`0`** vagy **`1`** gomb megnyomásával tudsz.
 
 ### A Kijelző (Arc) Megjelenítése Teljes Képernyőn
 Mivel az arc már webalapú, a Chromium böngészővel kell megnyitni kiosk (teljes képernyős, keret nélküli) módban. Futtasd egy új terminálban vagy parancsikonból:

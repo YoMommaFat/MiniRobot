@@ -37,7 +37,7 @@ A részletes műszaki leírások és útmutatók a [`MiniRobotAI/documentation/`
 3. **[`03_ai_hri_and_research_background.md`](MiniRobotAI/documentation/03_ai_hri_and_research_background.md) – Elméleti Háttér, HRI Kognitív Állapotok és Kutatási Koncepció**
    * ROS 2 Embodied AI keretrendszerek összehasonlítása (RAI, ROSA, ROS-LLM, ROSGPT, TCC-IRoNL), Ekman alapérzelmek vs. HRI kognitív állapotok, valamint a VLSB (*Vision-Language-Social Behavior*) kutatási keretrendszer.
 4. **[`04_daily_run_guide.md`](MiniRobotAI/documentation/04_daily_run_guide.md) – Napi Indítási és Használati Útmutató**
-   * A 6 alappillér manuális indítása, illetve az egyparancsos `start_tmux.sh` háttérfolyamat-kezelés és kiosk kijelző indítása.
+   * A 7 alappillér manuális indítása, illetve az egyparancsos `start_tmux.sh` háttérfolyamat-kezelés és kiosk kijelző indítása.
 
 ---
 
