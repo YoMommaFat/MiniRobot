@@ -126,6 +126,7 @@ class BehaviorNode(Node):
 
     def on_face(self, msg: String):
         code = msg.data.strip().upper()
+        self.get_logger().info(f"State code: {code}")
         if code in STATE_COLOR:
             self.set_auto_led(STATE_COLOR[code])
         if code == "ALERT":
@@ -135,10 +136,12 @@ class BehaviorNode(Node):
 
     def on_robot_state(self, msg: String):
         if msg.data == "SLEEPING":
+            self.get_logger().info("Sleeping: no motion")
             self.sleeping = True
             self.cancel()
             self.set_auto_led("dodgerblue")
         elif msg.data == "AWAKE":
+            self.get_logger().info("Awake")
             self.sleeping = False
             self.set_auto_led("hotpink")  # the face shows hearts while waking up
 
@@ -155,12 +158,15 @@ class BehaviorNode(Node):
         if not isinstance(cmd, dict):
             return
         if cmd.get("stop"):
+            self.get_logger().info("Stop")
             self.cancel()
         elif "turn" in cmd:
             deg = max(-MAX_TURN, min(MAX_TURN, float(cmd["turn"])))
+            self.get_logger().info(f"Turn: {deg:.0f} deg")
             self.start_tool([("rot", deg, 1)])
         elif "move" in cmd:
             cm = max(-MAX_MOVE, min(MAX_MOVE, float(cmd["move"])))
+            self.get_logger().info(f"Move: {cm:.0f} cm")
             self.start_tool([("lin", cm, 1)])
 
     def on_led(self, msg: String):
@@ -172,6 +178,7 @@ class BehaviorNode(Node):
         if not isinstance(cmd, dict):
             return
         if cmd.get("auto"):
+            self.get_logger().info("LED: auto")
             self.led_auto = True
             self.led_sent = (None, None)
             self.update_led()
@@ -180,10 +187,13 @@ class BehaviorNode(Node):
         if left is None and right is None:
             self.get_logger().warn(f"Unknown colour in /cmd_led: {msg.data}")
             return
+        self.get_logger().info(f"LED: manual {cmd.get('left')} / {cmd.get('right')}")
         self.led_auto = False
         self.send_led(left or self.led_sent[0] or COLORS["off"], right or self.led_sent[1] or COLORS["off"])
 
     def on_manual(self, _msg):
+        if time.monotonic() >= self.manual_until:
+            self.get_logger().info(f"Manual control: paused for {MANUAL_HOLD:.0f} s")
         self.manual_until = time.monotonic() + MANUAL_HOLD
         if self.segments:
             self.cancel()
@@ -203,18 +213,28 @@ class BehaviorNode(Node):
         self.run(segments, self.pose, gesture=False)
 
     def can_move(self) -> bool:
-        return self.pose is not None and not self.sleeping and time.monotonic() >= self.manual_until
+        if self.pose is None:
+            self.get_logger().warn("No /odom yet: not moving")
+        elif self.sleeping:
+            self.get_logger().info("Sleeping: command ignored")
+        elif time.monotonic() < self.manual_until:
+            self.get_logger().info("Manual control active: command ignored")
+        else:
+            return True
+        return False
 
     def run(self, segments: list, ref: tuple, gesture: bool):
+        if self.segments:
+            self.get_logger().info("Previous motion replaced")
         self.segments = list(segments)
         self.ref = ref
         self.is_gesture = gesture
         self.seg_start = time.monotonic()
 
     def cancel(self):
-        was_running = bool(self.segments)
-        self.segments = []
-        if was_running:
+        if self.segments:
+            self.get_logger().info("Motion interrupted")
+            self.segments = []
             self.publish_vel(0.0, 0.0)
 
     def loop(self):
@@ -239,6 +259,7 @@ class BehaviorNode(Node):
             self.segments.pop(0)
             self.seg_start = time.monotonic()
             if not self.segments:
+                self.get_logger().info("Motion done")
                 self.publish_vel(0.0, 0.0)
                 return
         self.publish_vel(v, w)

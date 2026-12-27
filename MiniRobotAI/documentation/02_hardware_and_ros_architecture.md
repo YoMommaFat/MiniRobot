@@ -14,9 +14,11 @@ A Raspberry Pi-n futó [`arduino_bridge.py`](../minirobot_bringup/minirobot_brin
 
 | ROS 2 Topik | Üzenettípus | Transzformáció | JSON Parancs |
 | :--- | :--- | :--- | :--- |
-| `/cmd_vel` | `geometry_msgs/msg/Twist` | Differenciálhajtás kinematikai modellje alapján a lineáris (`linear.x`) és szögsebességből (`angular.z`) bal/jobb kerék sebességének számítása mm/s-ban, ±250 mm/s-ra korlátozva (a sebességet az Arduino szabályozza az enkóderek alapján). Az utolsó parancsot 200 ms-onként újraküldi; ha 500 ms-ig nem jön `/cmd_vel`, 0-t küld. | `{"cmd":"mot", "val":[L, R]}` |
-| `/led_left`, `/led_right` | `std_msgs/msg/ColorRGBA` | A 0–1 közötti színkomponensekből 24 bites `0xRRGGBB` szín; az alfát nem használja. | `{"cmd":"ledL", "val":C}`, `{"cmd":"ledR", "val":C}` |
+| `/cmd_vel`, `/cmd_vel_manual` | `geometry_msgs/msg/Twist` | Differenciálhajtás kinematikai modellje alapján a lineáris (`linear.x`) és szögsebességből (`angular.z`) bal/jobb kerék sebességének számítása mm/s-ban, ±250 mm/s-ra korlátozva (a sebességet az Arduino szabályozza az enkóderek alapján). Az utolsó parancsot 200 ms-onként újraküldi; ha 500 ms-ig nem jön `/cmd_vel`, 0-t küld. | `{"cmd":"mot", "val":[L, R]}` |
+| `/led_left`, `/led_right`, `/led_left_manual`, `/led_right_manual` | `std_msgs/msg/ColorRGBA` | A 0–1 közötti színkomponensekből 24 bites `0xRRGGBB` szín; az alfát nem használja. | `{"cmd":"ledL", "val":C}`, `{"cmd":"ledR", "val":C}` |
 | `/motor_assist` | `std_msgs/msg/UInt8` | Motor Assist mód: 0 = OFF, 1 = BUMP, 2 = CLIFF, 3 = ALL. | `{"cmd":"assist", "val":M}` |
+
+A `_manual` végű topikokra a webes felület kézi parancsai érkeznek. A kézi vezérlés nyer: az utolsó kézi parancs után 5 másodpercig a híd a `/cmd_vel`, `/led_left` és `/led_right` automatikus parancsait (a `behavior_node`-tól) eldobja.
 
 Az Arduino a 64 bájtos soros vevőpufferét 16 ms-onként üríti, a LED-szalag frissítése (`strip.show()`) pedig rövid időre letiltja a megszakításokat. A híd ezért két üzenet között legalább 50 ms-ot vár, és a `/cmd_vel` üzenetek közül mindig csak a legutolsót küldi tovább. Az üzenetek szóközök nélküli JSON-ként mennek.
 
@@ -54,7 +56,7 @@ A [`web_ui/`](../web_ui/) mappában található böngészős felület ([`index.h
    * Fogadja az Ébredj gomb megnyomását.
 2. **Hardveres Műszerfal és Távirányítás (`ws://<robot_ip>:9090` – `rosbridge_websocket`):**
    * Feliratkozik az `/arduino_sensors` és `/battery_state` topikokra a szenzorok, a kerékjeladók és az akkumulátor állapotjelző csík kijelzéséhez.
-   * Mozgásparancsokat publikál a `/cmd_vel` topikra a virtuális joystick használatakor (mozgatás közben legfeljebb 50 ms-onként, változatlan állásban 200 ms-onként), színt a `/led_left`, `/led_right` topikokra a LED-vezérlőkkel, és Motor Assist módot a `/motor_assist` topikra.
+   * Mozgásparancsokat publikál a `/cmd_vel_manual` topikra a virtuális joystick használatakor (mozgatás közben legfeljebb 50 ms-onként, változatlan állásban 200 ms-onként), színt a `/led_left_manual`, `/led_right_manual` topikokra a LED-vezérlőkkel, és Motor Assist módot a `/motor_assist` topikra. A kézi parancsok 5 másodpercre elsőbbséget kapnak az automatikus mozgással és színezéssel szemben (5.3).
 
 ---
 

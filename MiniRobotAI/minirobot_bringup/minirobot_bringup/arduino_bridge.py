@@ -37,6 +37,10 @@ class ArduinoBridge(Node):
 
         # --- ROS 2 Interfaces ---
         self.cmd_sub = self.create_subscription(Twist, '/cmd_vel', self.cmd_vel_callback, 10)
+        # Manual control (web UI) wins: automatic /cmd_vel and LED commands are ignored for MANUAL_HOLD s after it
+        self.MANUAL_HOLD = 5.0
+        self.manual_at = -self.MANUAL_HOLD
+        self.create_subscription(Twist, '/cmd_vel_manual', lambda msg: self.cmd_vel_callback(msg, manual=True), 10)
         self.odom_pub = self.create_publisher(Odometry, '/odom', 10)
         self.tf_broadcaster = TransformBroadcaster(self)  # odom -> base_link, the same pose as /odom
         self.battery_pub = self.create_publisher(BatteryState, '/battery_state', 10)
@@ -44,6 +48,8 @@ class ArduinoBridge(Node):
         # RGB LED-ek (a színkomponensek 0..1 között, az alfát nem használjuk)
         self.create_subscription(ColorRGBA, '/led_left', lambda msg: self.set_led("ledL", msg), 10)
         self.create_subscription(ColorRGBA, '/led_right', lambda msg: self.set_led("ledR", msg), 10)
+        self.create_subscription(ColorRGBA, '/led_left_manual', lambda msg: self.set_led("ledL", msg, manual=True), 10)
+        self.create_subscription(ColorRGBA, '/led_right_manual', lambda msg: self.set_led("ledR", msg, manual=True), 10)
         # Motor Assist mód: 0 = OFF, 1 = BUMP, 2 = CLIFF, 3 = ALL (a firmware a stat üzenetben jelzi vissza)
         self.create_subscription(UInt8, '/motor_assist', lambda msg: self.send_json({"cmd": "assist", "val": msg.data}), 10)
         
@@ -72,10 +78,20 @@ class ArduinoBridge(Node):
             self.read_thread = threading.Thread(target=self.serial_read_loop, daemon=True)
             self.read_thread.start()
 
-    def cmd_vel_callback(self, msg):
+    def manual_gate(self, manual):
+        """True if the command may pass: manual always, automatic only outside the manual hold."""
+        now = time.monotonic()
+        if manual:
+            self.manual_at = now
+            return True
+        return now - self.manual_at >= self.MANUAL_HOLD
+
+    def cmd_vel_callback(self, msg, manual=False):
         """
         Converts Linear/Angular velocity to Left/Right wheel speed in mm/s [-250, 250]
         """
+        if not self.manual_gate(manual):
+            return
         v = msg.linear.x
         w = msg.angular.z
         
@@ -103,8 +119,10 @@ class ArduinoBridge(Node):
         self.mot_pending = False
         self.send_json({"cmd": "mot", "val": self.last_mot})
 
-    def set_led(self, cmd, msg):
+    def set_led(self, cmd, msg, manual=False):
         """ColorRGBA -> a firmware 24 bites 0xRRGGBB színe."""
+        if not self.manual_gate(manual):
+            return
         r, g, b = (max(0, min(255, round(c * 255))) for c in (msg.r, msg.g, msg.b))
         self.send_json({"cmd": cmd, "val": (r << 16) | (g << 8) | b})
 

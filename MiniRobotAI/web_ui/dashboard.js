@@ -17,8 +17,8 @@ const CURRENT_FACTOR = 2.56 / 1023.0;   // ADC lépés -> amper (2,56 V referenc
 const BATT_MIN = 6.6, BATT_MAX = 8.4;   // 2 cellás Li-ion akku, V
 const MAX_SPEED = 0.25;                 // joystick: m/s (a firmware kereksebesség-korlátja)
 const MAX_TURN = 1.0;                   // joystick: rad/s
-const JOY_SEND_MS = 50;                 // joystick: legfeljebb 50 ms-onként egy /cmd_vel (a bridge is ennyit küld tovább)
-const JOY_KEEPALIVE_MS = 200;           // változatlan állás: ismétlés, a bridge 500 ms /cmd_vel nélkül megállítja a robotot
+const JOY_SEND_MS = 50;                 // joystick: legfeljebb 50 ms-onként egy /cmd_vel_manual (a bridge is ennyit küld tovább)
+const JOY_KEEPALIVE_MS = 200;           // változatlan állás: ismétlés, a bridge 500 ms parancs nélkül megállítja a robotot
 
 // --- PANELEK (🎭 és ⚙️) ---
 
@@ -140,7 +140,7 @@ function showSensor(data) {
     }
 }
 
-// --- JOYSTICK (/cmd_vel) ---
+// --- JOYSTICK (/cmd_vel_manual: a kézi vezérlés nyer, 5 s-ig az automatikus mozgás szünetel) ---
 
 function setupJoystick() {
     if (joyManager) {
@@ -192,7 +192,7 @@ function joyStop() {
 
 function sendTwist(linear, angular) {
     if (!rosConnected()) return;
-    rosTopic('/cmd_vel', 'geometry_msgs/Twist').publish(new ROSLIB.Message({
+    rosTopic('/cmd_vel_manual', 'geometry_msgs/Twist').publish(new ROSLIB.Message({
         linear: { x: linear, y: 0.0, z: 0.0 },
         angular: { x: 0.0, y: 0.0, z: angular }
     }));
@@ -206,7 +206,7 @@ const ledState = { left: { last: 0, timer: null }, right: { last: 0, timer: null
 function sendLed(side, hex) {
     if (!rosConnected()) return;
     const n = parseInt(hex.slice(1), 16);
-    rosTopic('/led_' + side, 'std_msgs/ColorRGBA').publish(new ROSLIB.Message({
+    rosTopic('/led_' + side + '_manual', 'std_msgs/ColorRGBA').publish(new ROSLIB.Message({
         r: ((n >> 16) & 255) / 255, g: ((n >> 8) & 255) / 255, b: (n & 255) / 255, a: 1.0
     }));
 }
