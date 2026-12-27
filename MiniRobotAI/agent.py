@@ -1,6 +1,7 @@
 """MiniRobot agy: kérdés a /from_human topikon -> Gemini (RAI ReAct ágens) -> válasz a /to_human topikra."""
 
 import json
+import math
 import os
 import queue
 import random
@@ -10,6 +11,7 @@ import threading
 os.environ["RCUTILS_CONSOLE_OUTPUT_FORMAT"] = "[{name}] [{severity}]: {message}"
 
 import rclpy
+from langchain_core.messages import HumanMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 from rai.agents import BaseAgent, wait_for_shutdown
@@ -21,13 +23,17 @@ from rai.agents.langchain import (
 from rai.communication.ros2 import ROS2Context, ROS2HRIConnector, ROS2HRIMessage
 from rai.messages.multimodal import SystemMultimodalMessage
 from rai_interfaces.msg import HRIMessage
+from nav_msgs.msg import Odometry
 from rclpy.logging import get_logger
+from sensor_msgs.msg import BatteryState
 from std_msgs.msg import String
 
 from latency_log import mark
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ERROR_REPLY = "[SORRY] Most nem tudok válaszolni, nem érem el a felhőt."
+ASSIST_MODES = ["OFF", "BUMP", "CLIFF", "ALL"]
+CLIFF_NAMES = ["BE", "KE", "JE", "BH", "KH", "JH"]
 
 # Ébredéskor ezek közül mond egyet véletlenszerűen (a Gemini nélkül, azonnal)
 WAKE_PHRASES = [
@@ -103,8 +109,42 @@ class MiniRobotAgent(BaseAgent):
             self._publish_string(self.state_pub, "SLEEPING")
             return "Elaludtál. Köszönj el röviden, és mondd, hogy a gombbal lehet felébreszteni."
 
+        @tool
+        def turn(degrees: float) -> str:
+            """Elfordulsz helyben. degrees: fok, balra pozitív, jobbra negatív, legfeljebb ±180.
+            Akkor hívd, ha a felhasználó kéri, hogy fordulj, vagy ha oda kell fordulnod valamihez."""
+            self._publish_string(self.motion_pub, json.dumps({"turn": degrees}))
+            return f"Elindultál: {degrees:.0f} fokos fordulat."
+
+        @tool
+        def move(centimeters: float) -> str:
+            """Egyenesen mozogsz. centimeters: előre pozitív, hátra negatív, legfeljebb ±50.
+            Akkor hívd, ha a felhasználó kéri, hogy gyere, menj vagy hátrálj."""
+            self._publish_string(self.motion_pub, json.dumps({"move": centimeters}))
+            return f"Elindultál: {centimeters:.0f} cm."
+
+        @tool
+        def stop() -> str:
+            """Azonnal megállsz. Akkor hívd, ha a felhasználó azt mondja, állj meg."""
+            self._publish_string(self.motion_pub, json.dumps({"stop": True}))
+            return "Megálltál."
+
+        @tool
+        def set_led(left: str, right: str) -> str:
+            """Beállítod a két fedélzeti LED színét, csak ha a felhasználó kéri.
+            left, right: angol színnév (off, white, red, green, blue, cyan, yellow, orange, purple, hotpink) vagy #RRGGBB.
+            Ezután a LED-ek nem követik az érzelmeidet, amíg a led_auto eszközt meg nem hívod."""
+            self._publish_string(self.led_pub, json.dumps({"left": left, "right": right}))
+            return "A LED-ek színe beállítva, kézi módban vannak."
+
+        @tool
+        def led_auto() -> str:
+            """A LED-ek újra az érzelmeidet követik. Akkor hívd, ha a felhasználó ezt kéri."""
+            self._publish_string(self.led_pub, json.dumps({"auto": True}))
+            return "A LED-ek újra automatikusan követik az érzelmeidet."
+
         self.agent = create_react_runnable(
-            tools=[go_to_sleep],
+            tools=[go_to_sleep, turn, move, stop, set_led, led_auto],
             system_prompt=SystemMultimodalMessage(content=load_system_prompt()),
         )
         self.state = ReActAgentState(messages=[])
@@ -117,7 +157,14 @@ class MiniRobotAgent(BaseAgent):
         self.face_pub = self.node.create_publisher(String, "/cmd_face", 10)
         self.state_pub = self.node.create_publisher(String, "/robot_state", 10)
         self.tts_pub = self.node.create_publisher(HRIMessage, "/to_human", 10)
+        self.motion_pub = self.node.create_publisher(String, "/cmd_motion", 10)
+        self.led_pub = self.node.create_publisher(String, "/cmd_led", 10)
         self.node.create_subscription(String, "/robot_state", self.on_robot_state, 10)
+        # Latest body state for the status line
+        self.body = {}
+        self.node.create_subscription(String, "/arduino_sensors", self.on_sensors, 10)
+        self.node.create_subscription(BatteryState, "/battery_state", self.on_battery, 10)
+        self.node.create_subscription(Odometry, "/odom", self.on_odom, 10)
         threading.Thread(target=rclpy.spin, args=(self.node,), daemon=True).start()
 
         # A RAI a bejövő üzeneteket több szálon adja át, ezért egy sorba tesszük őket,
@@ -133,6 +180,42 @@ class MiniRobotAgent(BaseAgent):
             self._publish_tts(random.choice(WAKE_PHRASES))
             self._publish_tts("", seq_end=True)
 
+    def on_sensors(self, msg: String):
+        try:
+            data = json.loads(msg.data)
+            self.body[data["type"]] = data["val"]
+        except (json.JSONDecodeError, KeyError, TypeError):
+            pass
+
+    def on_battery(self, msg: BatteryState):
+        self.body["voltage"] = msg.voltage
+
+    def on_odom(self, msg: Odometry):
+        q = msg.pose.pose.orientation
+        self.body["pose"] = (msg.pose.pose.position.x, msg.pose.pose.position.y,
+                             math.degrees(2.0 * math.atan2(q.z, q.w)))
+
+    def _status_line(self) -> str:
+        """Short body state for the current request only."""
+        b = self.body
+        parts = []
+        if "voltage" in b:
+            parts.append(f"akku {b['voltage']:.1f} V".replace(".", ","))
+        if "bump" in b:
+            sides = [n for n, v in zip(("bal", "jobb"), b["bump"]) if v]
+            parts.append("ütköző: " + (", ".join(sides) or "–"))
+        if "cliff" in b:
+            parts.append("szakadék: " + ", ".join(f"{n} {v}" for n, v in zip(CLIFF_NAMES, b["cliff"])))
+        if "stat" in b:
+            assist, fault = b["stat"][0], b["stat"][1]
+            parts.append("Assist: " + (ASSIST_MODES[assist] if 0 <= assist < 4 else str(assist)))
+            sides = [n for bit, n in ((1, "bal"), (2, "jobb")) if fault & bit]
+            parts.append("hiba: " + (", ".join(sides) or "–"))
+        if "pose" in b:
+            x, y, th = b["pose"]
+            parts.append(f"x {x:.2f} m, y {y:.2f} m, θ {th:.0f}°".replace(".", ","))
+        return "[" + " | ".join(parts) + "]" if parts else "[testállapot nem érhető el]"
+
     def on_question(self, message: ROS2HRIMessage):
         mark("question_received")
         if (message.text or "").strip():  # üres: a Whisper nem talált beszédet
@@ -145,15 +228,22 @@ class MiniRobotAgent(BaseAgent):
     def _answer(self, message: ROS2HRIMessage):
         self.log.info(f"USER: {message.text.strip()}")
         self._publish_string(self.face_pub, "THINKING")
-        self.state["messages"].append(message.to_langchain())
+        # The status line goes only into this request; the memory keeps the plain question
+        status = self._status_line()
+        self.log.info(f"STATUS: {status}")
+        n = len(self.state["messages"])
+        request = {**self.state, "messages": self.state["messages"]
+                   + [HumanMessage(content=f"{status}\n{message.text.strip()}")]}
         try:
             mark("llm_request")
-            self.state = self.agent.invoke(
-                self.state, config=RunnableConfig(callbacks=[self.callback_handler])
+            result = self.agent.invoke(
+                request, config=RunnableConfig(callbacks=[self.callback_handler])
             )
+            msgs = list(result["messages"])
+            msgs[n] = message.to_langchain()
+            self.state = {**result, "messages": msgs}
         except Exception as e:
             self.log.error(f"LLM error: {e}")
-            self.state["messages"].pop()  # a megválaszolatlan kérdés ne maradjon az emlékben
             self._publish_string(self.state_pub, "ERROR")
             self._publish_tts(ERROR_REPLY)
         finally:

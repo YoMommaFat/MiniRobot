@@ -90,15 +90,13 @@ Alvás közben az arc kék, csukott szemű, alatta az Ébredj gomb látszik. Éb
 
 ---
 
-## 5. Testbeszéd és Mozgás (`behavior_node`) – terv
+## 5. Testbeszéd és Mozgás (`behavior_node`)
 
-Ez a fejezet tervet ír le, a csomópont még nem készült el.
-
-A Gemini válaszideje 1–3 másodperc, ezért az ágens nem vezérli közvetlenül a kerekeket: csak eldönti, mit tegyen a robot. A mozdulatokat a `behavior_node.py` hajtja végre helyben, zárt hurokban, az `/odom` alapján, és a `/cmd_vel`-re publikál. A szakadék és az ütközés elleni védelmet továbbra is a firmware Motor Assist funkciója adja.
+A Gemini válaszideje 1–3 másodperc, ezért az ágens nem vezérli közvetlenül a kerekeket: csak eldönti, mit tegyen a robot. A mozdulatokat a [`behavior_node.py`](../behavior_node.py) hajtja végre helyben, zárt hurokban, az `/odom` alapján, és a `/cmd_vel`-re publikál. A szakadék és az ütközés elleni védelmet továbbra is a firmware Motor Assist funkciója adja.
 
 | Irány | ROS 2 Topik | Üzenettípus | Szerep |
 | :--- | :--- | :--- | :--- |
-| be | `/cmd_face` | `std_msgs/msg/String` | Az állapotkód (amelyet a `tts_node` a válasz elejéről levág) egy rövid mikromozdulatot indít. |
+| be | `/cmd_face` | `std_msgs/msg/String` | Az állapotkód (amelyet a `tts_node` a válasz elejéről levág) egy rövid mikromozdulatot és LED-színt indít. |
 | be | `/cmd_motion` | `std_msgs/msg/String` (JSON) | Az ágens eszközeinek parancsai, például `{"turn":90}`, `{"move":-20}`, `{"stop":true}`. |
 | be | `/cmd_led` | `std_msgs/msg/String` (JSON) | Az ágens LED-parancsai: kézi szín, például `{"left":"red","right":"red"}`, vagy vissza automatára: `{"auto":true}`. |
 | be | `/odom` | `nav_msgs/msg/Odometry` | A mozdulatok zárt hurkú végrehajtása (elfordulás szöge, megtett út). |

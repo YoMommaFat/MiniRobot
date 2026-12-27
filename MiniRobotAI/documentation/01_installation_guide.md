@@ -284,8 +284,11 @@ A `cmdline.txt` egyetlen sor, a beállítás a sor végére kerül. Visszaállí
 2. **Apply**, majd **Keep Changes**.
 3. Ha az RDP ablak nem vált át, bontsd a kapcsolatot és csatlakozz újra.
 4. A kis kijelzőt kiválasztva: **Orientation: Portrait Left**, majd **Apply** és **Keep Changes**.
+5. Az elrendezési képen a kis kijelző a nagy **bal** oldalán legyen, különben a kioszk a Full HD képernyőn nyílik meg.
 
-Ellenőrzés: újraindítás után húzd ki a Full HD monitort, és csatlakozz RDP-vel. A Full HD képet kell látnod.
+A GNOME a beállítást a `~/.config/monitors.xml` fájlba menti, a bedugott kijelzők kombinációja szerint. Monitor nélkül a Full HD port gyártóadat nélküli **Unknown Display**, ezért ezt a kombinációt külön kell beállítani: húzd ki a Full HD monitort, csatlakozz RDP-vel, és ismételd meg a fenti lépéseket (a Primary Display ekkor az Unknown Display).
+
+Ellenőrzés: újraindítás után húzd ki a Full HD monitort, és csatlakozz RDP-vel. A Full HD képet kell látnod, a kioszk pedig a kis kijelzőn, álló helyzetben jelenik meg.
 
 ### 8.4 Érintővezérlő
 Az érintővezérlőt (XPT2046) a Linux `ads7846` drivere kezeli. Az Ubuntu `ads7846` overlay-ében az érintésjelző láb (PENIRQ) polaritása fordítva van megadva, ezért az érintések nem jutnak át. A hangkártyához hasonlóan (9. fejezet) javított overlay-t készítünk `ads7846-fixed` néven:
