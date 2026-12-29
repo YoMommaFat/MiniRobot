@@ -129,7 +129,7 @@ class MuteListenerNode(Node):
         self.update()
 
     def on_robot_state(self, msg):
-        if msg.data == "SLEEPING":
+        if msg.data in ("SLEEPING", "SHUTDOWN"):
             self.sleeping = True
         elif msg.data == "AWAKE":
             self.sleeping = False

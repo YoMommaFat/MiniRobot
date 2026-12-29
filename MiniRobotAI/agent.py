@@ -26,7 +26,7 @@ from rai_interfaces.msg import HRIMessage
 from nav_msgs.msg import Odometry
 from rclpy.logging import get_logger
 from sensor_msgs.msg import BatteryState
-from std_msgs.msg import String
+from std_msgs.msg import Empty, String
 
 from latency_log import mark
 
@@ -110,6 +110,14 @@ class MiniRobotAgent(BaseAgent):
             return "Elaludtál. Köszönj el röviden, és mondd, hogy a gombbal lehet felébreszteni."
 
         @tool
+        def shutdown_robot() -> str:
+            """Leállítod és kikapcsolod a robotot (a Raspberry Pi-t és az áramellátást). Nem vonható vissza.
+            Csak akkor hívd, ha a felhasználó kifejezetten kéri, hogy kapcsolj ki vagy állj le teljesen (nem alvás)."""
+            self.shutdown_by_tool = True
+            self.shutdown_pub.publish(Empty())
+            return "A leállítás elindult, néhány másodperc múlva kikapcsolsz. Köszönj el röviden."
+
+        @tool
         def turn(degrees: float) -> str:
             """Elfordulsz helyben. degrees: fok, balra pozitív, jobbra negatív, legfeljebb ±180.
             Akkor hívd, ha a felhasználó kéri, hogy fordulj, vagy ha oda kell fordulnod valamihez."""
@@ -144,7 +152,7 @@ class MiniRobotAgent(BaseAgent):
             return "A LED-ek újra automatikusan követik az érzelmeidet."
 
         self.agent = create_react_runnable(
-            tools=[go_to_sleep, turn, move, stop, set_led, led_auto],
+            tools=[go_to_sleep, shutdown_robot, turn, move, stop, set_led, led_auto],
             system_prompt=SystemMultimodalMessage(content=load_system_prompt()),
         )
         self.state = ReActAgentState(messages=[])
@@ -159,6 +167,8 @@ class MiniRobotAgent(BaseAgent):
         self.tts_pub = self.node.create_publisher(HRIMessage, "/to_human", 10)
         self.motion_pub = self.node.create_publisher(String, "/cmd_motion", 10)
         self.led_pub = self.node.create_publisher(String, "/cmd_led", 10)
+        self.shutdown_pub = self.node.create_publisher(Empty, "/system_shutdown", 10)
+        self.shutdown_by_tool = False  # the goodbye then comes from the agent's own reply
         self.node.create_subscription(String, "/robot_state", self.on_robot_state, 10)
         # Latest body state for the status line
         self.body = {}
@@ -178,6 +188,9 @@ class MiniRobotAgent(BaseAgent):
     def on_robot_state(self, msg: String):
         if msg.data == "AWAKE":  # az Ébredj gomb megnyomása
             self._publish_tts(random.choice(WAKE_PHRASES))
+            self._publish_tts("", seq_end=True)
+        elif msg.data == "SHUTDOWN" and not self.shutdown_by_tool:  # power button or web UI
+            self._publish_tts("[SORRY] Leállok. Szia!")
             self._publish_tts("", seq_end=True)
 
     def on_sensors(self, msg: String):

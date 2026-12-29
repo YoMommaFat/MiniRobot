@@ -3,10 +3,11 @@ from rclpy.node import Node
 from geometry_msgs.msg import Twist, TransformStamped
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import BatteryState
-from std_msgs.msg import ColorRGBA, String, UInt8
+from std_msgs.msg import ColorRGBA, Empty, String, UInt8
 from tf2_ros import TransformBroadcaster
 import serial
 import json
+import subprocess
 import threading
 import time
 import math
@@ -52,6 +53,12 @@ class ArduinoBridge(Node):
         self.create_subscription(ColorRGBA, '/led_right_manual', lambda msg: self.set_led("ledR", msg, manual=True), 10)
         # Motor Assist mód: 0 = OFF, 1 = BUMP, 2 = CLIFF, 3 = ALL (a firmware a stat üzenetben jelzi vissza)
         self.create_subscription(UInt8, '/motor_assist', lambda msg: self.send_json({"cmd": "assist", "val": msg.data}), 10)
+        # Shutdown: from the Pi (AI tool, web UI) via /system_shutdown, or from the firmware (button) via its pdn message
+        self.SHUTDOWN_MS = 20000   # the firmware cuts the power this long after the pdn
+        self.POWEROFF_DELAY = 8.0  # s between SHUTDOWN and poweroff: the goodbye can still be spoken
+        self.shutting_down = False
+        self.state_pub = self.create_publisher(String, '/robot_state', 10)
+        self.create_subscription(Empty, '/system_shutdown', lambda msg: self.begin_shutdown(from_pi=True), 10)
         
         # The Arduino empties its 64-byte RX buffer only every 16 ms and strip.show() blocks interrupts: keep a gap between messages
         self.SEND_GAP = 0.05
@@ -152,7 +159,9 @@ class ArduinoBridge(Node):
                     cmd = data.get("cmd")
                     val = data.get("val")
                     
-                    if cmd == "pwr":
+                    if cmd == "pdn":
+                        self.begin_shutdown(from_pi=False)
+                    elif cmd == "pwr":
                         self.publish_battery(val)
                     elif cmd == "enc":
                         self.process_odometry(val)
@@ -167,6 +176,25 @@ class ArduinoBridge(Node):
                     pass
             else:
                 time.sleep(0.01)
+
+    def begin_shutdown(self, from_pi):
+        """Common shutdown: firmware power-off countdown, SHUTDOWN state, then OS poweroff."""
+        if self.shutting_down:
+            return
+        self.shutting_down = True
+        self.get_logger().info(f"Shutdown requested ({'Pi' if from_pi else 'power button'}): poweroff in {self.POWEROFF_DELAY:.0f} s")
+        if from_pi:
+            self.send_json({"cmd": "pdn", "val": self.SHUTDOWN_MS})
+        msg = String()
+        msg.data = "SHUTDOWN"
+        self.state_pub.publish(msg)
+        threading.Timer(self.POWEROFF_DELAY, self.poweroff).start()
+
+    def poweroff(self):
+        try:
+            subprocess.run(["systemctl", "poweroff"], check=True, timeout=10)
+        except Exception as e:
+            self.get_logger().error(f"systemctl poweroff failed: {e}")
 
     def publish_battery(self, val):
         msg = BatteryState()

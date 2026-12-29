@@ -17,6 +17,7 @@ A Raspberry Pi-n futó [`arduino_bridge.py`](../minirobot_bringup/minirobot_brin
 | `/cmd_vel`, `/cmd_vel_manual` | `geometry_msgs/msg/Twist` | Differenciálhajtás kinematikai modellje alapján a lineáris (`linear.x`) és szögsebességből (`angular.z`) bal/jobb kerék sebességének számítása mm/s-ban, ±250 mm/s-ra korlátozva (a sebességet az Arduino szabályozza az enkóderek alapján). Az utolsó parancsot 200 ms-onként újraküldi; ha 500 ms-ig nem jön `/cmd_vel`, 0-t küld. | `{"cmd":"mot", "val":[L, R]}` |
 | `/led_left`, `/led_right`, `/led_left_manual`, `/led_right_manual` | `std_msgs/msg/ColorRGBA` | A 0–1 közötti színkomponensekből 24 bites `0xRRGGBB` szín; az alfát nem használja. | `{"cmd":"ledL", "val":C}`, `{"cmd":"ledR", "val":C}` |
 | `/motor_assist` | `std_msgs/msg/UInt8` | Motor Assist mód: 0 = OFF, 1 = BUMP, 2 = CLIFF, 3 = ALL. | `{"cmd":"assist", "val":M}` |
+| `/system_shutdown` | `std_msgs/msg/Empty` | Leállítás a Pi felől (AI eszköz, webes gomb), lásd a 6. fejezetet. | `{"cmd":"pdn", "val":20000}` |
 
 A `_manual` végű topikokra a webes felület kézi parancsai érkeznek. A kézi vezérlés nyer: az utolsó kézi parancs után 5 másodpercig a híd a `/cmd_vel`, `/led_left` és `/led_right` automatikus parancsait (a `behavior_node`-tól) eldobja.
 
@@ -42,6 +43,7 @@ Az Arduino a 64 bájtos soros vevőpufferét 16 ms-onként üríti, a LED-szalag
 | `"stat"` | `[assist, fault]` | `/arduino_sensors` | `std_msgs/msg/String` (JSON) | Web UI: az érvényes Motor Assist mód (aktív gomb) és a motorhiba (0. bit bal, 1. bit jobb). |
 | `"enc"` | `[encL, encR]` | `/arduino_sensors` | `std_msgs/msg/String` (JSON) | Web UI kerékjeladó-számlálók (`Enc L`, `Enc R`). |
 | `"enc"` | `[encL, encR]` | `/odom` | `nav_msgs/msg/Odometry` | Odometria a bridge indulása óta: helyzet (`x` előre, `y` balra, m), irány (θ, balra pozitív, kvaternióként) és sebesség (`linear.x`, `angular.z`), `frame_id` = `odom`, `child_frame_id` = `base_link`. A két számláló változásából számol (kerék Ø40 mm, nyomtáv 92 mm, 2772 impulzus/fordulat); 2000 impulzusnál nagyobb ugrást (Arduino-reset) kihagy. Web UI: `Pos X`, `Pos Y` mm-ben, `Pos θ` fokban. |
+| `"pdn"` | `ms` (a firmware ennyi idő múlva kikapcsolja a tápot) | `/robot_state` = `SHUTDOWN` | `std_msgs/msg/String` | A főkapcsoló gombbal indított leállítás: a híd leállítja a Pi-t (6. fejezet). |
 | `"enc"` | `[encL, encR]` | `/tf` | `tf2_msgs/msg/TFMessage` | Az `odom` → `base_link` transzformáció, ugyanazzal a helyzettel és időbélyeggel, mint az `/odom` (RViz, navigáció). |
 
 ---
@@ -56,7 +58,7 @@ A [`web_ui/`](../web_ui/) mappában található böngészős felület ([`index.h
    * Fogadja az Ébredj gomb megnyomását.
 2. **Hardveres Műszerfal és Távirányítás (`ws://<robot_ip>:9090` – `rosbridge_websocket`):**
    * Feliratkozik az `/arduino_sensors` és `/battery_state` topikokra a szenzorok, a kerékjeladók és az akkumulátor állapotjelző csík kijelzéséhez.
-   * Mozgásparancsokat publikál a `/cmd_vel_manual` topikra a virtuális joystick használatakor (mozgatás közben legfeljebb 50 ms-onként, változatlan állásban 200 ms-onként), színt a `/led_left_manual`, `/led_right_manual` topikokra a LED-vezérlőkkel, és Motor Assist módot a `/motor_assist` topikra. A kézi parancsok 5 másodpercre elsőbbséget kapnak az automatikus mozgással és színezéssel szemben (5.3).
+   * Mozgásparancsokat publikál a `/cmd_vel_manual` topikra a virtuális joystick használatakor (mozgatás közben legfeljebb 50 ms-onként, változatlan állásban 200 ms-onként), színt a `/led_left_manual`, `/led_right_manual` topikokra a LED-vezérlőkkel, és Motor Assist módot a `/motor_assist` topikra. A kézi parancsok 5 másodpercre elsőbbséget kapnak az automatikus mozgással és színezéssel szemben (5.3). A **LEÁLLÍTÁS** gomb megerősítés után a `/system_shutdown` topikra küld (6. fejezet).
 
 ---
 
@@ -75,6 +77,7 @@ A robot éppen aktuális állapota az arc fölött felirattal jelenik meg. Az á
 | `IDLE` | (üres) | a robot befejezte a beszédet, a mikrofon még néma | `/robot_mouth` = false |
 | `ERROR` | Gondom van | a Groq leiratozó vagy a Gemini hibát ad (például elfogyott a keret); a kimondott hibaüzenet végéig tart | `/robot_state` = `ERROR` (asr_node, agent) |
 | `SLEEPING` | Alszom | a felhasználó kérésére a Gemini meghívja a `go_to_sleep` eszközt | `/robot_state` = `SLEEPING` (agent) |
+| `SHUTDOWN` | Leállok | leállítás a gombbal, a webes felületről vagy a `shutdown_robot` eszközzel (6. fejezet); utána más állapot nem jelenik meg | `/robot_state` = `SHUTDOWN` (arduino_bridge) |
 
 A `/voice_commands` jeleit a RAI beszédfelismerő ügynöke küldi. Az `/robot_state` (`std_msgs/msg/String`) a kifejezett állapotjelek topikja: az asr_node és az agent az `ERROR`, az agent a `SLEEPING` jelet küldi, a `face_node` pedig az `AWAKE` jelet, amikor valaki megnyomja a kijelzőn az Ébredj gombot.
 
@@ -82,7 +85,7 @@ A robot váltott beszéddel működik: amíg a kérdésen dolgozik és válaszol
 
 * **A felvétel lezárult:** a RAI `stop` jelétől. Visszakapcsol, ha a robot befejezte a beszédet (`/robot_speaking` = false), ha az átírás üres (üres `/from_human`), vagy 30 másodperc után biztonsági időkorlátként. Ha a leiratozás hibát ad, a robot kimondja a hibát, és a mikrofon ennek végén kapcsol vissza.
 * **A robot beszél:** a TTS `/robot_speaking` jele már a hang előállítása előtt bekapcsol, és csak az utolsó hang után 0,5 másodperccel kapcsol ki. Ez hosszabb az ASR 0,4 másodperces előpufferénél, így a következő felvételbe nem kerül a robot hangja.
-* **A robot alszik:** a `SLEEPING` jeltől az `AWAKE` jelig.
+* **A robot alszik:** a `SLEEPING` jeltől az `AWAKE` jelig, illetve a `SHUTDOWN` jeltől végleg.
 
 A mikrofon állapotát az ASR a `/mic_open` topikon teszi közzé (a később induló csomópontok is megkapják az utolsó értéket). A „Figyelek” felirat kizárólag ebből jön, így pontosan akkor jelenik meg, amikor a robot ténylegesen figyel. A `/robot_mouth` a száj mozgását és a „Beszélek” feliratot indítja, akkor, amikor az első hang ténylegesen megszólal; a beszéd végén a felirat eltűnik, és a mikrofon kinyílásakor jön a „Figyelek”.
 
@@ -100,7 +103,7 @@ A Gemini válaszideje 1–3 másodperc, ezért az ágens nem vezérli közvetlen
 | be | `/cmd_motion` | `std_msgs/msg/String` (JSON) | Az ágens eszközeinek parancsai, például `{"turn":90}`, `{"move":-20}`, `{"stop":true}`. |
 | be | `/cmd_led` | `std_msgs/msg/String` (JSON) | Az ágens LED-parancsai: kézi szín, például `{"left":"red","right":"red"}`, vagy vissza automatára: `{"auto":true}`. |
 | be | `/odom` | `nav_msgs/msg/Odometry` | A mozdulatok zárt hurkú végrehajtása (elfordulás szöge, megtett út). |
-| be | `/robot_state` | `std_msgs/msg/String` | `SLEEPING` esetén megáll, és az `AWAKE` jelig nem mozog. |
+| be | `/robot_state` | `std_msgs/msg/String` | `SLEEPING` esetén megáll, és az `AWAKE` jelig nem mozog; `SHUTDOWN` esetén megáll, többet nem mozog, és a LED-ek halvány narancsra váltanak. |
 | be | `/cmd_vel_manual`, `/led_left_manual`, `/led_right_manual` | mint a kézi parancsoké | A webes felület kézi parancsai: megszakítják a futó mozdulatot (5.3). |
 | ki | `/cmd_vel` | `geometry_msgs/msg/Twist` | Sebességparancs a hídnak; csak mozdulat közben publikál, a végén 0-t küld. |
 | ki | `/led_left`, `/led_right` | `std_msgs/msg/ColorRGBA` | A fedélzeti LED-ek színe az arc színével együtt változik (5.1). |
@@ -137,6 +140,7 @@ Az eszközök a `go_to_sleep`-hez hasonló LangChain-eszközök (`@tool`) az [`a
 | `stop()` | A futó mozdulat megszakítása. |
 | `set_led(bal, jobb)` | A LED-ek kézi színe a felhasználó kérésére; kézi módba kapcsol. |
 | `led_auto()` | Vissza automata LED-módba. |
+| `shutdown_robot()` | A robot leállítása és kikapcsolása, csak kifejezett kérésre (6. fejezet). |
 | `look_at_speaker()` | Odafordulás a beszélő felé a sztereó mikrofon iránybecslése alapján (később, a mikrofonos iránymérés után). |
 
 ### 5.3 Szabályok
@@ -164,3 +168,20 @@ Példa: `[akku 7,4 V | ütköző: – | szakadék: BE 12, KE 410, JE 398, BH 402
 | x, y, θ | `/odom` | Helyzet a bridge indulása óta: x előre, y balra, θ balra pozitív. |
 
 A mezők magyarázata a rendszerpromptba ([`robot_prompt.json`](../robot_prompt.json)) kerül; hogy mit kezd az adatokkal, azt az ágens dönti el. Becsült többlet kérésenként kb. 250 token (magyarázat kb. 150–200, állapotsor kb. 50–70).
+
+---
+
+## 6. Leállítás
+
+A robotot négyféleképpen lehet leállítani; mindegyik ugyanabba a folyamatba fut, hogy a Pi rendben leálljon, mielőtt a firmware lekapcsolja a tápot.
+
+| Indítás | Útvonal |
+| :--- | :--- |
+| A főkapcsoló gomb 2,3 s-os nyomva tartása | firmware → `{"cmd":"pdn","val":20000}` → arduino_bridge |
+| A webes felület **LEÁLLÍTÁS** gombja (megerősítéssel) | `/system_shutdown` → arduino_bridge → `{"cmd":"pdn","val":20000}` a firmware-nek |
+| Az ágens `shutdown_robot` eszköze (csak kifejezett kérésre) | mint a webes gomb |
+| Alacsony akkufeszültség (tervezett, firmware TODO) | mint a főkapcsoló gomb |
+
+Az [`arduino_bridge.py`](../minirobot_bringup/minirobot_bringup/arduino_bridge.py) mindkét irányból egyszer reagál: `SHUTDOWN` állapotot küld a `/robot_state` topikra, majd 8 másodperc múlva kiadja a `systemctl poweroff` parancsot. A 8 másodperc alatt a robot elköszön: az ágens eszköze után a saját válaszában, a gomb és a webes felület esetén az ágens „Leállok. Szia!” mondatával. A `SHUTDOWN` jelre az arc „Leállok” feliratot mutat csukott szemmel, a mikrofon elnémul, a `behavior_node` megáll.
+
+A firmware a `pdn` után 20 másodpercig vár (a gyűrűn egy narancs LED körbejár, a motorok alszanak, a gomb hatástalan), majd kikapcsolja a tápot. A Pi a `SHUTDOWN` jeltől számítva kb. 10–12 másodperc alatt áll le (a 8 másodperces várakozással együtt), így kb. 8 másodperc a tartalék. Az érték a firmware-ben és a bridge-ben is `SHUTDOWN_MS`.

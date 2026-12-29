@@ -140,6 +140,12 @@ class BehaviorNode(Node):
             self.sleeping = True
             self.cancel()
             self.set_auto_led("dodgerblue")
+        elif msg.data == "SHUTDOWN":
+            self.get_logger().info("Shutdown: no motion")
+            self.sleeping = True  # never cleared: the Pi powers off
+            self.cancel()
+            self.led_auto = True
+            self.set_auto_led("orange")  # like the firmware ring
         elif msg.data == "AWAKE":
             self.get_logger().info("Awake")
             self.sleeping = False

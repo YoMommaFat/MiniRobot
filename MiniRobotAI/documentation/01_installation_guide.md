@@ -250,6 +250,17 @@ Hogy a fejlesztői Windows PC és a Pi között ne kelljen kézzel fájlokat má
 2. Mappa: `\\Pi_IP_címe\robot` (pl. `\\192.168.1.9\robot`)
 3. Felhasználó: `robot`, Jelszó: amit az `smbpasswd` parancsnál megadtál.
 
+### 7.4 Táp és processzor-órajel
+A robotban a Pi a NYÁK 5 V-os szabályzójáról (TPS54331, 3 A) kap tápot, USB PD egyeztetés nélkül. Ilyenkor a Pi induláskor figyelmeztet, hogy a táp nem tud 5 A-t, és az USB-portok együttes áramát 600 mA-re korlátozza; ez a robotnál rendben van, mert nincs rajta USB-eszköz.
+
+A teljes rendszer indulásakor a processzor csúcsárama a 3 A-es határt is meghaladhatja, és a Pi kikapcsol. Ezért a processzor órajelét 2,4 helyett legfeljebb 1,8 GHz-re korlátozzuk; a robot feladatainál ez nem lassít érezhetően:
+```bash
+echo "" | sudo tee -a /boot/firmware/config.txt
+echo "# CPU max. 1,8 GHz: kisebb áramcsúcsok a robot 3 A-es tápján" | sudo tee -a /boot/firmware/config.txt
+echo "arm_freq=1800" | sudo tee -a /boot/firmware/config.txt
+```
+Újraindítás után a `cat /sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq` kimenete `1800000`.
+
 ---
 
 ## 8. Kijelzők és Érintőképernyő (800×480 HDMI + XPT2046 SPI, külső Full HD monitor)

@@ -13,6 +13,7 @@
 #define PAUSE_TELEMETRY 96      // 6 ticks, ~10 Hz
 #define PAUSE_BLINK 496         // 31 ticks
 #define PAUSE_POWER 192         // 12 ticks; 12 steps = 2.3 s button hold to power off
+#define SHUTDOWN_MS 20000       // button shutdown: the Pi gets this long to shut down before power off (measured: ~12 s incl. the bridge delay)
 #define LED2_FLASH 3            // LED2 flash length in ticks (48 ms)
 #define MOT_MAX_MMS 250         // wheel speed command limit, mm/s (headroom below MOTOR_FREE_MMS for the controller)
 #define RAMP_STEP 24            // target speed change per PAUSE_MOTOR, mm/s: 0 -> 250 in ~190 ms
@@ -26,7 +27,9 @@
 #define ASSIST_BUMP 1           // assistMode bits (assist command: 0 = OFF, 1 = BUMP, 2 = CLIFF, 3 = ALL)
 #define ASSIST_CLIFF 2
 
-volatile bool shutDown = false; // set by the pdn command, starts the power-down countdown in TaskPower
+volatile bool shutDown = false; // shutdown in progress (TaskPower): motors asleep, ring animation, power off at the deadline
+volatile byte pdnReq = 0;       // pdn command from the Pi: seconds until power off (0 = none); TaskReceive -> TaskPower
+volatile bool pdnNotify = false; // button shutdown started: TaskTelemetry tells the Pi to shut down
 volatile bool startupDone = false; // set by TaskPower after the startup effect; TaskReceive reads commands only then
 volatile int motorCmdL = 0;     // motor command from the Pi; accessed only via set/getMotorCmd
 volatile int motorCmdR = 0;
@@ -116,7 +119,7 @@ void setup() {
   xTaskCreate(TaskMotor,  "motor",  512, NULL, 3, NULL);      // 62.5 Hz: Motor Assist, ramp, wheel speed control, PWM output
   xTaskCreate(TaskReceive,"receive",512, NULL, 3, NULL);      // 62.5 Hz: receives the JSON commands
   xTaskCreate(TaskTelemetry,"telemetry",512, NULL, 2, NULL);  // 10.4 Hz: sends all telemetry (the only writer of PI_SERIAL)
-  xTaskCreate(TaskPower,  "power",  512, NULL, 1, NULL);      // 5.2 Hz: ring startup effect, power button / pdn countdown, power off
+  xTaskCreate(TaskPower,  "power",  512, NULL, 1, NULL);      // 5.2 Hz: ring startup effect, power button, shutdown, power off
   xTaskCreate(TaskBlink,  "blink",  192, NULL, 1, NULL);      // 2 Hz: toggles LED1, so it blinks at 1 Hz (debug)
   vTaskStartScheduler(); // from here on the RTOS is in charge
 }
@@ -195,12 +198,7 @@ void TaskReceive(void *pvParameters) { // TASK: receives the JSON commands
         else if (command == "pdn") {
           time = doc["val"].as<int>();
           Serial.print("val = "); Serial.println(time);
-          Serial.println("Power down command received.");
-          Serial.println("Turning off motors.");
-          motorSleep();
-          Serial.print("Powering down in "); Serial.print(time); Serial.println(" milliseconds.");
-          delay(time); // = vTaskDelay with this FreeRTOS port, other tasks keep running
-          shutDown = true;
+          pdnReq = constrain((time + 999) / 1000, 1, 255); // TaskPower starts the shutdown
         }
         else {
           Serial.println("Unknown command received!");
@@ -370,6 +368,10 @@ void TaskTelemetry(void *pvParameters) { // TASK: sends all telemetry; the only 
     PI_SERIAL.println(buf);
     sprintf(buf, "{\"cmd\":\"stat\",\"val\":[%d,%d]}", assistMode, v[FAULT]);
     PI_SERIAL.println(buf);
+    if (pdnNotify) { // repeated until power off: the bridge reacts to the first one
+      sprintf(buf, "{\"cmd\":\"pdn\",\"val\":%ld}", (long)SHUTDOWN_MS);
+      PI_SERIAL.println(buf);
+    }
 
     pause(PAUSE_TELEMETRY);
   }
@@ -385,9 +387,28 @@ void TaskBlink(void *pvParameters) { // TASK: blinks LED1 (debug: if it blinks, 
   }
 }
 
-void TaskPower(void *pvParameters) { // TASK: ring startup effect, power button / pdn countdown, power off
+void beginShutdown(unsigned long ms) { // TaskPower: motors asleep, power off after ms
+  shutDown = true;
+  motorSleep();
+  Serial.print("Shutting down: power off in "); Serial.print(ms); Serial.println(" ms.");
+}
+
+void powerOff() { // TaskPower: LEDs fade out, then the self power hold is released
+  Serial.println("Powering down now.");
+  for(int i = 255; i >= 0; i--) {
+    strip.setBrightness(i);
+    strip.show();
+    delay(4);
+  }
+  mainPowerOff();
+  while(1); // wait for the power to drop (stays here if JP1 is fitted)
+}
+
+void TaskPower(void *pvParameters) { // TASK: ring startup effect, power button countdown, shutdown, power off
   (void) pvParameters;
   int countdown = 0;
+  byte spin = 0;               // ring LED lit during the shutdown animation
+  unsigned long offAt = 0;     // millis() of the power off
   Serial.println("Power task: running.");
   for(int i = 0; i <= 100; i++) { // startup effect: ring fades in and out in blue
     for(int j = 0; j < LED_RING; j++) { strip.setPixelColor(LED_RING_FIRST + j, 0, 0, i); }
@@ -401,27 +422,32 @@ void TaskPower(void *pvParameters) { // TASK: ring startup effect, power button 
   Serial.println("System ready.");
 
   while(1) {
-    if(digitalRead(PAR_BTN) || shutDown) {  // button held or pdn: one more red ring LED per step
+    byte req = pdnReq;
+    if (req && !shutDown) { // the Pi is shutting down (AI tool, web UI)
+      pdnReq = 0;
+      offAt = millis() + req * 1000UL;
+      beginShutdown(req * 1000UL);
+    }
+    if (shutDown) { // an orange LED goes round the ring until the power off; the button is ignored
+      for(int i = 0; i < LED_RING; i++) { strip.setPixelColor(LED_RING_FIRST + i, i == spin ? strip.Color(255, 80, 0) : 0); }
+      strip.show();
+      spin = (spin + 1) % LED_RING;
+      if ((long)(millis() - offAt) >= 0) { powerOff(); }
+    }
+    else if (digitalRead(PAR_BTN)) { // button held: one more red ring LED per step
       strip.setPixelColor(LED_RING_FIRST + countdown, 255, 0, 0);
       strip.show();
       countdown++;
-      if(countdown >= LED_RING) {
-        Serial.println("Powering down now.");
-        for(int i = 255; i >= 0; i--) {
-          strip.setBrightness(i);
-          strip.show();
-          delay(4);
-        }
-        mainPowerOff();
-        while(1); // wait for the power to drop (stays here if JP1 is fitted)
+      if (countdown >= LED_RING) { // held to the end: the Pi is told to shut down
+        offAt = millis() + SHUTDOWN_MS;
+        pdnNotify = true;
+        beginShutdown(SHUTDOWN_MS);
       }
     }
-    else {
-      if(countdown != 0) { // button released before the end: cancel
-        for(int i = 0; i < LED_RING; i++) { strip.setPixelColor(LED_RING_FIRST + i, 0, 0, 0); }
-        strip.show();
-        countdown = 0;
-      }
+    else if (countdown != 0) { // button released before the end: cancel
+      for(int i = 0; i < LED_RING; i++) { strip.setPixelColor(LED_RING_FIRST + i, 0, 0, 0); }
+      strip.show();
+      countdown = 0;
     }
     pause(PAUSE_POWER);
   }

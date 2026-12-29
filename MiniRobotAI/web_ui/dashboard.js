@@ -244,7 +244,15 @@ function sendAssist(mode) {
     rosTopic('/motor_assist', 'std_msgs/UInt8').publish(new ROSLIB.Message({ data: mode }));
 }
 
-// --- VÉSZLEÁLLÍTÁS (még nincs ROS-topikra kötve; a firmware "pdn" parancsára köthető) ---
+// --- LEÁLLÍTÁS (/system_shutdown: a bridge leállítja a Pi-t, a firmware utána kikapcsolja a tápot) ---
+
+function sendShutdown() {
+    if (!rosConnected()) return;
+    if (!confirm("Biztosan leállítod a robotot?")) return;
+    rosTopic('/system_shutdown', 'std_msgs/Empty').publish(new ROSLIB.Message({}));
+}
+
+// --- VÉSZLEÁLLÍTÁS (még nincs ROS-topikra kötve) ---
 
 function sendPanic() {
     alert("VÉSZLEÁLLÍTÁS: még nincs a robotra kötve.");

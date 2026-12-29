@@ -36,6 +36,7 @@ class WebFaceNode(Node):
 
         self.state = "BOOTING"
         self.sleeping = False
+        self.shutdown = False  # SHUTDOWN received: the face keeps showing it
         self.mic_open = None
         self.ws_clients = set()
         self.loop = None
@@ -57,6 +58,8 @@ class WebFaceNode(Node):
 
     def set_state(self, state: str, force: bool = False):
         if state == self.state and not force:
+            return
+        if self.shutdown and state != "SHUTDOWN":  # nothing overrides the shutdown
             return
         self.state = state
         self.get_logger().info(f"State: {state}")
@@ -111,6 +114,9 @@ class WebFaceNode(Node):
             self.set_state("SLEEPING")
         elif msg.data == "AWAKE":
             self.sleeping = False  # a "Figyelek" a mikrofon visszakapcsolásakor jön
+        elif msg.data == "SHUTDOWN":
+            self.shutdown = True
+            self.set_state("SHUTDOWN")
         else:
             self.set_state(msg.data)
 

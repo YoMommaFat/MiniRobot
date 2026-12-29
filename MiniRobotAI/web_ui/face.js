@@ -65,6 +65,7 @@ const STATUS_TEXT = {
     SPEAKING: "Beszélek",
     ERROR: "Gondom van",
     SLEEPING: "Alszom",
+    SHUTDOWN: "Leállok",
     IDLE: ""
 };
 const FADE_MS = 500;
@@ -73,7 +74,7 @@ let targetText = statusEl.textContent;
 let fading = false;
 
 // Állapothoz kötött arc: ébredéskor szívszem, figyeléskor alaparc (így a válasz érzelme nem ragad be)
-const STATE_EMOTION = { BOOTING: "AFFECTION", LISTENING: "READY", SLEEPING: "SLEEPING" };
+const STATE_EMOTION = { BOOTING: "AFFECTION", LISTENING: "READY", SLEEPING: "SLEEPING", SHUTDOWN: "SLEEPING" };
 
 function setStatus(state) {
     if (!(state in STATUS_TEXT)) return;
