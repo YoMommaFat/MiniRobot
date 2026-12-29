@@ -13,7 +13,7 @@
 #define PAUSE_TELEMETRY 96      // 6 ticks, ~10 Hz
 #define PAUSE_BLINK 496         // 31 ticks
 #define PAUSE_POWER 192         // 12 ticks; 12 steps = 2.3 s button hold to power off
-#define SHUTDOWN_MS 20000       // button shutdown: the Pi gets this long to shut down before power off (measured: ~12 s incl. the bridge delay)
+#define SHUTDOWN_MS 30000       // button shutdown: the Pi gets this long to shut down before power off (measured: 12 s or more incl. the bridge delay)
 #define LED2_FLASH 3            // LED2 flash length in ticks (48 ms)
 #define MOT_MAX_MMS 250         // wheel speed command limit, mm/s (headroom below MOTOR_FREE_MMS for the controller)
 #define RAMP_STEP 24            // target speed change per PAUSE_MOTOR, mm/s: 0 -> 250 in ~190 ms

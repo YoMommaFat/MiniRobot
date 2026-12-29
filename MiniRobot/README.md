@@ -230,9 +230,9 @@ A mód az `assist` paranccsal állítható: 0 = OFF, 1 = BUMP (csak ütköző), 
 
 ### 3.9 Kikapcsolás
 
-Amíg a `PAR_BTN` HIGH, a `TaskPower` 192 ms-onként egy-egy gyűrű-LED-et pirosra kapcsol; ha a gombot a 12. előtt elengedik, a folyamat megszakad. A 12. után (2,3 s) indul a leállítás, és a `TaskTelemetry` a kikapcsolásig `{"cmd":"pdn","val":20000}` üzenetet küld, amelyre a bridge leállítja a Pi-t. A Pi felől indított leállításnál (AI eszköz, webes gomb) a bridge küld `pdn` parancsot, és a firmware ugyanígy jár el.
+Amíg a `PAR_BTN` HIGH, a `TaskPower` 192 ms-onként egy-egy gyűrű-LED-et pirosra kapcsol; ha a gombot a 12. előtt elengedik, a folyamat megszakad. A 12. után (2,3 s) indul a leállítás, és a `TaskTelemetry` a kikapcsolásig `{"cmd":"pdn","val":30000}` üzenetet küld, amelyre a bridge leállítja a Pi-t. A Pi felől indított leállításnál (AI eszköz, webes gomb) a bridge küld `pdn` parancsot, és a firmware ugyanígy jár el.
 
-Leállítás közben a motorok alszanak, a gyűrűn egy narancs LED körbejár, a gomb hatástalan. A határidő (`SHUTDOWN_MS` = 20 s a gombnál, a `pdn` értéke a Pi felől) lejártakor a firmware kiírja, hogy `Powering down now.`, kb. 1 s alatt elhalványítja a LED-eket, és a `mainPowerOff()` hívással kikapcsolja a tápot. A teljes folyamat a Pi oldalán: [MiniRobotAI hardver és ROS architektúra, 6. fejezet](../MiniRobotAI/documentation/02_hardware_and_ros_architecture.md).
+Leállítás közben a motorok alszanak, a gyűrűn egy narancs LED körbejár, a gomb hatástalan. A határidő (`SHUTDOWN_MS` = 30 s a gombnál, a `pdn` értéke a Pi felől) lejártakor a firmware kiírja, hogy `Powering down now.`, kb. 1 s alatt elhalványítja a LED-eket, és a `mainPowerOff()` hívással kikapcsolja a tápot. A teljes folyamat a Pi oldalán: [MiniRobotAI hardver és ROS architektúra, 6. fejezet](../MiniRobotAI/documentation/02_hardware_and_ros_architecture.md).
 
 ### 3.10 Hibakezelés
 

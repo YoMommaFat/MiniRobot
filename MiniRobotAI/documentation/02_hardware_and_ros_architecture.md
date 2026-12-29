@@ -17,7 +17,7 @@ A Raspberry Pi-n futó [`arduino_bridge.py`](../minirobot_bringup/minirobot_brin
 | `/cmd_vel`, `/cmd_vel_manual` | `geometry_msgs/msg/Twist` | Differenciálhajtás kinematikai modellje alapján a lineáris (`linear.x`) és szögsebességből (`angular.z`) bal/jobb kerék sebességének számítása mm/s-ban, ±250 mm/s-ra korlátozva (a sebességet az Arduino szabályozza az enkóderek alapján). Az utolsó parancsot 200 ms-onként újraküldi; ha 500 ms-ig nem jön `/cmd_vel`, 0-t küld. | `{"cmd":"mot", "val":[L, R]}` |
 | `/led_left`, `/led_right`, `/led_left_manual`, `/led_right_manual` | `std_msgs/msg/ColorRGBA` | A 0–1 közötti színkomponensekből 24 bites `0xRRGGBB` szín; az alfát nem használja. | `{"cmd":"ledL", "val":C}`, `{"cmd":"ledR", "val":C}` |
 | `/motor_assist` | `std_msgs/msg/UInt8` | Motor Assist mód: 0 = OFF, 1 = BUMP, 2 = CLIFF, 3 = ALL. | `{"cmd":"assist", "val":M}` |
-| `/system_shutdown` | `std_msgs/msg/Empty` | Leállítás a Pi felől (AI eszköz, webes gomb), lásd a 6. fejezetet. | `{"cmd":"pdn", "val":20000}` |
+| `/system_shutdown` | `std_msgs/msg/Empty` | Leállítás a Pi felől (AI eszköz, webes gomb), lásd a 6. fejezetet. | `{"cmd":"pdn", "val":30000}` |
 
 A `_manual` végű topikokra a webes felület kézi parancsai érkeznek. A kézi vezérlés nyer: az utolsó kézi parancs után 5 másodpercig a híd a `/cmd_vel`, `/led_left` és `/led_right` automatikus parancsait (a `behavior_node`-tól) eldobja.
 
@@ -58,7 +58,7 @@ A [`web_ui/`](../web_ui/) mappában található böngészős felület ([`index.h
    * Fogadja az Ébredj gomb megnyomását.
 2. **Hardveres Műszerfal és Távirányítás (`ws://<robot_ip>:9090` – `rosbridge_websocket`):**
    * Feliratkozik az `/arduino_sensors` és `/battery_state` topikokra a szenzorok, a kerékjeladók és az akkumulátor állapotjelző csík kijelzéséhez.
-   * Mozgásparancsokat publikál a `/cmd_vel_manual` topikra a virtuális joystick használatakor (mozgatás közben legfeljebb 50 ms-onként, változatlan állásban 200 ms-onként), színt a `/led_left_manual`, `/led_right_manual` topikokra a LED-vezérlőkkel, és Motor Assist módot a `/motor_assist` topikra. A kézi parancsok 5 másodpercre elsőbbséget kapnak az automatikus mozgással és színezéssel szemben (5.3). A **LEÁLLÍTÁS** gomb megerősítés után a `/system_shutdown` topikra küld (6. fejezet).
+   * Mozgásparancsokat publikál a `/cmd_vel_manual` topikra a virtuális joystick használatakor (mozgatás közben legfeljebb 50 ms-onként, változatlan állásban 200 ms-onként), színt a `/led_left_manual`, `/led_right_manual` topikokra a LED-vezérlőkkel, és Motor Assist módot a `/motor_assist` topikra. A kézi parancsok 5 másodpercre elsőbbséget kapnak az automatikus mozgással és színezéssel szemben (5.3). A **KIKAPCSOLÁS** gomb megerősítés után a `/system_shutdown` topikra küld (6. fejezet).
 
 ---
 
@@ -177,11 +177,11 @@ A robotot négyféleképpen lehet leállítani; mindegyik ugyanabba a folyamatba
 
 | Indítás | Útvonal |
 | :--- | :--- |
-| A főkapcsoló gomb 2,3 s-os nyomva tartása | firmware → `{"cmd":"pdn","val":20000}` → arduino_bridge |
-| A webes felület **LEÁLLÍTÁS** gombja (megerősítéssel) | `/system_shutdown` → arduino_bridge → `{"cmd":"pdn","val":20000}` a firmware-nek |
+| A főkapcsoló gomb 2,3 s-os nyomva tartása | firmware → `{"cmd":"pdn","val":30000}` → arduino_bridge |
+| A webes felület **KIKAPCSOLÁS** gombja (megerősítéssel) | `/system_shutdown` → arduino_bridge → `{"cmd":"pdn","val":30000}` a firmware-nek |
 | Az ágens `shutdown_robot` eszköze (csak kifejezett kérésre) | mint a webes gomb |
 | Alacsony akkufeszültség (tervezett, firmware TODO) | mint a főkapcsoló gomb |
 
 Az [`arduino_bridge.py`](../minirobot_bringup/minirobot_bringup/arduino_bridge.py) mindkét irányból egyszer reagál: `SHUTDOWN` állapotot küld a `/robot_state` topikra, majd 8 másodperc múlva kiadja a `systemctl poweroff` parancsot. A 8 másodperc alatt a robot elköszön: az ágens eszköze után a saját válaszában, a gomb és a webes felület esetén az ágens „Leállok. Szia!” mondatával. A `SHUTDOWN` jelre az arc „Leállok” feliratot mutat csukott szemmel, a mikrofon elnémul, a `behavior_node` megáll.
 
-A firmware a `pdn` után 20 másodpercig vár (a gyűrűn egy narancs LED körbejár, a motorok alszanak, a gomb hatástalan), majd kikapcsolja a tápot. A Pi a `SHUTDOWN` jeltől számítva kb. 10–12 másodperc alatt áll le (a 8 másodperces várakozással együtt), így kb. 8 másodperc a tartalék. Az érték a firmware-ben és a bridge-ben is `SHUTDOWN_MS`.
+A firmware a `pdn` után 30 másodpercig vár (a gyűrűn egy narancs LED körbejár, a motorok alszanak, a gomb hatástalan), majd kikapcsolja a tápot. A Pi a `SHUTDOWN` jeltől számítva általában 10–12 másodperc alatt áll le (a 8 másodperces várakozással együtt), de néha tovább tart, ezért nagy a tartalék. Az érték a firmware-ben és a bridge-ben is `SHUTDOWN_MS`.

@@ -54,7 +54,7 @@ class ArduinoBridge(Node):
         # Motor Assist mód: 0 = OFF, 1 = BUMP, 2 = CLIFF, 3 = ALL (a firmware a stat üzenetben jelzi vissza)
         self.create_subscription(UInt8, '/motor_assist', lambda msg: self.send_json({"cmd": "assist", "val": msg.data}), 10)
         # Shutdown: from the Pi (AI tool, web UI) via /system_shutdown, or from the firmware (button) via its pdn message
-        self.SHUTDOWN_MS = 20000   # the firmware cuts the power this long after the pdn
+        self.SHUTDOWN_MS = 30000   # the firmware cuts the power this long after the pdn
         self.POWEROFF_DELAY = 8.0  # s between SHUTDOWN and poweroff: the goodbye can still be spoken
         self.shutting_down = False
         self.state_pub = self.create_publisher(String, '/robot_state', 10)

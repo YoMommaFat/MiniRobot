@@ -455,6 +455,6 @@ progress.low { accent-color: #f00; }
 .assist-btn { flex: 1; padding: 4px 0; font-size: 11px; background: #222; color: #ccc; border: 1px solid #555; border-radius: 4px; }
 .assist-btn.active { background: #060; color: #fff; border-color: #0f0; }
 
-.panic-btn { margin-top: 50px; background: #800; color: #fff; font-weight: bold; border: 2px solid #f00; padding: 10px 20px; border-radius: 5px; font-size: 14px; cursor: pointer; transition: 0.2s; } /* margin: about three text lines */
+.panic-btn { margin-top: 16px; background: #800; color: #fff; font-weight: bold; border: 2px solid #f00; padding: 10px 20px; border-radius: 5px; font-size: 14px; cursor: pointer; transition: 0.2s; } /* a small gap from the Assist buttons */
 .panic-btn:hover { background: #f00; box-shadow: 0 0 20px #f00; }
-.shutdown-btn { margin-top: 10px; background: #333; color: #fa0; font-weight: bold; border: 2px solid #fa0; padding: 10px 20px; border-radius: 5px; font-size: 14px; cursor: pointer; }
+.shutdown-btn { margin-top: 8px; background: #333; color: #fa0; font-weight: bold; border: 2px solid #fa0; padding: 10px 20px; border-radius: 5px; font-size: 14px; cursor: pointer; }

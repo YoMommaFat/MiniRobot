@@ -244,16 +244,16 @@ function sendAssist(mode) {
     rosTopic('/motor_assist', 'std_msgs/UInt8').publish(new ROSLIB.Message({ data: mode }));
 }
 
-// --- LEÁLLÍTÁS (/system_shutdown: a bridge leállítja a Pi-t, a firmware utána kikapcsolja a tápot) ---
+// --- KIKAPCSOLÁS (/system_shutdown: a bridge leállítja a Pi-t, a firmware utána kikapcsolja a tápot) ---
 
 function sendShutdown() {
     if (!rosConnected()) return;
-    if (!confirm("Biztosan leállítod a robotot?")) return;
+    if (!confirm("Biztosan kikapcsolod a robotot?")) return;
     rosTopic('/system_shutdown', 'std_msgs/Empty').publish(new ROSLIB.Message({}));
 }
 
-// --- VÉSZLEÁLLÍTÁS (még nincs ROS-topikra kötve) ---
+// --- E-STOP: vészleállítás, a motorok azonnali megállítása (még nincs ROS-topikra kötve) ---
 
 function sendPanic() {
-    alert("VÉSZLEÁLLÍTÁS: még nincs a robotra kötve.");
+    alert("E-STOP: még nincs a robotra kötve.");
 }
