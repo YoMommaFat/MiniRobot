@@ -70,13 +70,15 @@ class Int16Whisper(OpenAIWhisper):
                 wavfile.write(wav, self.sample_rate, data.astype(np.int16, copy=False))
                 wav.seek(0)
                 wav.name = "speech.wav"
-                response = self.model(file=wav, language=self.language)
+                response = self.model(file=wav, language=self.language, response_format="verbose_json")
         except Exception as e:
             get_logger('asr_node').error(f"Transcription failed: {e}")
             if self.on_error is not None:
                 self.on_error(ASR_LIMIT_REPLY if isinstance(e, RateLimitError) else ASR_ERROR_REPLY)
             return ""
-        get_logger('asr_node').info(f"Transcript: {response.text}")
+        # Each segment followed by its no_speech_prob / avg_logprob, to tune a hallucination filter
+        segments = " ".join(f"{s.text.strip()} [{s.no_speech_prob:.2f}/{s.avg_logprob:.2f}]" for s in (response.segments or []))
+        get_logger('asr_node').info(f"Transcript: {segments}")
         return response.text
 
 TURN_TIMEOUT = 30.0  # mp: ha a felvétel lezárulta után ennyi ideig nem jön válasz, a mikrofon visszakapcsol

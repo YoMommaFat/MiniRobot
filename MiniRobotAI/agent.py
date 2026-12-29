@@ -48,6 +48,13 @@ WAKE_PHRASES = [
     "[WINK] Álmodtam valami szépet. Na, mit csináljunk?",
     "[SUCCESS] Feltöltődtem. Kérdezz bátran!",
 ]
+SHUTDOWN_PHRASES = [  # goodbye on power button or web UI shutdown
+    "[AFFECTION] Most pihenek egy nagyot.",
+    "[WINK] Kikapcsolok, de hamarosan találkozunk!",
+    "[AFFECTION] Köszönöm a mai napot!",
+    "[SUCCESS] Mindent elraktam, mehetek aludni.",
+    "[WINK] Egy kis szünet, aztán folytatjuk!",
+]
 
 
 def load_system_prompt() -> str:
@@ -190,7 +197,7 @@ class MiniRobotAgent(BaseAgent):
             self._publish_tts(random.choice(WAKE_PHRASES))
             self._publish_tts("", seq_end=True)
         elif msg.data == "SHUTDOWN" and not self.shutdown_by_tool:  # power button or web UI
-            self._publish_tts("[SORRY] Leállok. Szia!")
+            self._publish_tts(random.choice(SHUTDOWN_PHRASES))
             self._publish_tts("", seq_end=True)
 
     def on_sensors(self, msg: String):
@@ -215,7 +222,7 @@ class MiniRobotAgent(BaseAgent):
         if "voltage" in b:
             parts.append(f"akku {b['voltage']:.1f} V".replace(".", ","))
         if "bump" in b:
-            sides = [n for n, v in zip(("bal", "jobb"), b["bump"]) if v]
+            sides = [n for n, v in zip(("bal", "jobb"), b["bump"]) if v == 0]  # raw level: 0 = pressed (BUMP_ACTIVE LOW)
             parts.append("ütköző: " + (", ".join(sides) or "–"))
         if "cliff" in b:
             parts.append("szakadék: " + ", ".join(f"{n} {v}" for n, v in zip(CLIFF_NAMES, b["cliff"])))

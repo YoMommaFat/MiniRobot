@@ -266,10 +266,12 @@ void TaskMotor(void *pvParameters) { // TASK: Motor Assist, ramp, wheel speed PI
     char req = tuneReq;
     if (req) {
       tuneReq = 0;
-      tune = (req == 'x') ? 0 : req;
-      tuneT = 0;
-      tuneStart = millis();
-      tuneHeader(tune, duty);
+      if ((req != 'x') || tune) { // a stop key only matters while a test runs (esp-link boot noise)
+        tune = (req == 'x') ? 0 : req;
+        tuneT = 0;
+        tuneStart = millis();
+        tuneHeader(tune, duty);
+      }
     }
     int tuneOut = 0; // open-loop test: duty of this period
     if (tune == 'o') {
