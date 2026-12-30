@@ -3,7 +3,7 @@ from rclpy.node import Node
 from geometry_msgs.msg import Twist, TransformStamped
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import BatteryState
-from std_msgs.msg import ColorRGBA, Empty, String, UInt8
+from std_msgs.msg import Bool, ColorRGBA, Empty, String, UInt8
 from tf2_ros import TransformBroadcaster
 import serial
 import json
@@ -66,6 +66,9 @@ class ArduinoBridge(Node):
         self.shutting_down = False
         self.state_pub = self.create_publisher(String, '/robot_state', 10)
         self.create_subscription(Empty, '/system_shutdown', lambda msg: self.begin_shutdown(from_pi=True), 10)
+        # E-STOP: latched in the firmware; resent while the stat message reports a different state
+        self.estop_req = None  # last requested state; None after start: the firmware state is kept
+        self.create_subscription(Bool, '/estop', lambda msg: self.set_estop(msg.data), 10)
         
         # The Arduino empties its 64-byte RX buffer only every 16 ms and strip.show() blocks interrupts: keep a gap between messages
         self.SEND_GAP = 0.05
@@ -180,6 +183,8 @@ class ArduinoBridge(Node):
                         self.publish_battery(val)
                     elif cmd == "enc":
                         self.process_odometry(val)
+                    elif cmd == "stat" and self.estop_req is not None and len(val) > 2 and bool(val[2]) != self.estop_req:
+                        self.send_json({"cmd": "estop", "val": int(self.estop_req)})  # lost or not yet applied
                     
                     if cmd in ["bump", "cliff", "dist", "pwr", "enc", "stat"]:
                         msg = String()
@@ -191,6 +196,11 @@ class ArduinoBridge(Node):
                     pass
             else:
                 time.sleep(0.01)
+
+    def set_estop(self, active):
+        self.get_logger().info(f"E-STOP {'on' if active else 'released'}")
+        self.estop_req = bool(active)
+        self.send_json({"cmd": "estop", "val": int(active)})
 
     def check_rx(self):
         """Reports when the Arduino stops sending (and when it resumes)."""

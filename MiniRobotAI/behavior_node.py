@@ -98,6 +98,7 @@ class BehaviorNode(Node):
         self.led_state = None        # colour name of the current automatic LED state
         self.led_sent = (None, None)
         self.motion_turn = False     # the current question was a motion command: no gestures in its answer
+        self.estop = False           # E-STOP reported by the firmware (stat message): no motion
 
         self.cmd_vel_pub = self.create_publisher(Twist, "/cmd_vel", 10)
         self.led_left_pub = self.create_publisher(ColorRGBA, "/led_left", 10)
@@ -111,6 +112,7 @@ class BehaviorNode(Node):
         self.create_subscription(String, "/cmd_motion", self.on_motion, 10)
         self.create_subscription(String, "/cmd_led", self.on_led, 10)
         self.create_subscription(Twist, "/cmd_vel_manual", self.on_manual, 10)
+        self.create_subscription(String, "/arduino_sensors", self.on_sensors, 10)
         self.create_subscription(ColorRGBA, "/led_left_manual", self.on_manual, 10)
         self.create_subscription(ColorRGBA, "/led_right_manual", self.on_manual, 10)
 
@@ -153,6 +155,21 @@ class BehaviorNode(Node):
             self.get_logger().info("Awake")
             self.sleeping = False
             self.set_auto_led("hotpink")  # the face shows hearts while waking up
+
+    def on_sensors(self, msg: String):
+        try:
+            data = json.loads(msg.data)
+        except (json.JSONDecodeError, TypeError):
+            return
+        val = data.get("val") if isinstance(data, dict) else None
+        if data.get("type") != "stat" or not isinstance(val, list) or len(val) < 3:
+            return
+        estop = bool(val[2])
+        if estop != self.estop:
+            self.estop = estop
+            self.get_logger().info(f"E-STOP {'on: motion stopped' if estop else 'released'}")
+            if estop:
+                self.cancel()
 
     def on_mic_open(self, msg: Bool):
         if msg.data and not self.sleeping:
@@ -228,6 +245,8 @@ class BehaviorNode(Node):
     def can_move(self) -> bool:
         if self.pose is None:
             self.get_logger().warn("No /odom yet: not moving")
+        elif self.estop:
+            self.get_logger().info("E-STOP active: command ignored")
         elif self.sleeping:
             self.get_logger().info("Sleeping: command ignored")
         elif time.monotonic() < self.manual_until:

@@ -134,6 +134,7 @@ function showSensor(data) {
         const el = document.getElementById('motor-fault');
         el.innerText = fault;
         el.style.color = v[1] ? '#f44' : '#fff';
+        showEstop(v.length > 2 && v[2] === 1);  // 3rd element: E-STOP state from the firmware
     } else if (data.type === 'enc') {  // [bal, jobb] kerékjeladó-számláló
         document.getElementById('enc-l').innerText = v[0];
         document.getElementById('enc-r').innerText = v[1];
@@ -252,8 +253,18 @@ function sendShutdown() {
     rosTopic('/system_shutdown', 'std_msgs/Empty').publish(new ROSLIB.Message({}));
 }
 
-// --- E-STOP: vészleállítás, a motorok azonnali megállítása (még nincs ROS-topikra kötve) ---
+// --- E-STOP (/estop: a firmware tiltja a motorokat a feloldásig; az állapotot a stat üzenet jelzi vissza) ---
+
+let estopActive = false;
 
 function sendPanic() {
-    alert("E-STOP: még nincs a robotra kötve.");
+    if (!rosConnected()) return;
+    if (estopActive && !confirm("Feloldod a vészleállítást?")) return;  // stopping needs no confirmation
+    rosTopic('/estop', 'std_msgs/Bool').publish(new ROSLIB.Message({ data: !estopActive }));
+}
+
+function showEstop(active) {
+    estopActive = active;
+    const btn = document.querySelector('.panic-btn');
+    btn.classList.toggle('active', active);  // lit red while active; the label stays E-STOP
 }

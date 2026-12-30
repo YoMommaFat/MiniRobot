@@ -31,6 +31,7 @@ volatile bool shutDown = false; // shutdown in progress (TaskPower): motors asle
 volatile byte pdnReq = 0;       // pdn command from the Pi: seconds until power off (0 = none); TaskReceive -> TaskPower
 volatile bool pdnNotify = false; // button shutdown started: TaskTelemetry tells the Pi to shut down
 volatile bool startupDone = false; // set by TaskPower after the startup effect; TaskReceive reads commands only then
+volatile bool estop = false;    // E-STOP from the Pi: motors held at 0 and the ring red until released (estop command)
 volatile int motorCmdL = 0;     // motor command from the Pi; accessed only via set/getMotorCmd
 volatile int motorCmdR = 0;
 volatile TickType_t motorCmdTick = 0; // tick of the last motor command
@@ -195,6 +196,10 @@ void TaskReceive(void *pvParameters) { // TASK: receives the JSON commands
           assistMode = constrain(doc["val"].as<int>(), 0, 3);
           Serial.print("val = "); Serial.println(assistMode);
         }
+        else if (command == "estop") {
+          estop = (doc["val"].as<int>() != 0);
+          Serial.print("val = "); Serial.println(estop);
+        }
         else if (command == "pdn") {
           time = doc["val"].as<int>();
           Serial.print("val = "); Serial.println(time);
@@ -285,6 +290,10 @@ void TaskMotor(void *pvParameters) { // TASK: Motor Assist, ramp, wheel speed PI
       if (step >= (int)(sizeof(TUNE_MMS) / sizeof(TUNE_MMS[0]))) { tune = 0; Serial.println("TUNE end"); }
       else { cmd[0] = cmd[1] = TUNE_MMS[step]; }
     }
+    if (estop) { // E-STOP: no motion at all, a running test is stopped too
+      if (tune) { tune = 0; tuneHeader(0, duty); }
+      cmd[0] = cmd[1] = 0;
+    }
     long cnt[2] = {encL.getCnt(), encR.getCnt()};
     unsigned long now = micros();
     float dt = (now - lastT) * 1e-6; // real length of this period, s
@@ -368,7 +377,7 @@ void TaskTelemetry(void *pvParameters) { // TASK: sends all telemetry; the only 
     PI_SERIAL.println(buf);
     sprintf(buf, "{\"cmd\":\"pwr\",\"val\":[%d,%d,%d,%d,%d,%d]}", v[UBAT], v[RSOP], v[IARD], v[IRPI], v[MLVP], v[MRVP]);
     PI_SERIAL.println(buf);
-    sprintf(buf, "{\"cmd\":\"stat\",\"val\":[%d,%d]}", assistMode, v[FAULT]);
+    sprintf(buf, "{\"cmd\":\"stat\",\"val\":[%d,%d,%d]}", assistMode, v[FAULT], estop ? 1 : 0);
     PI_SERIAL.println(buf);
     if (pdnNotify) { // repeated until power off: the bridge reacts to the first one
       sprintf(buf, "{\"cmd\":\"pdn\",\"val\":%ld}", (long)SHUTDOWN_MS);
@@ -395,21 +404,11 @@ void beginShutdown(unsigned long ms) { // TaskPower: motors asleep, power off af
   Serial.print("Shutting down: power off in "); Serial.print(ms); Serial.println(" ms.");
 }
 
-void powerOff() { // TaskPower: LEDs fade out, then the self power hold is released
-  Serial.println("Powering down now.");
-  for(int i = 255; i >= 0; i--) {
-    strip.setBrightness(i);
-    strip.show();
-    delay(4);
-  }
-  mainPowerOff();
-  while(1); // wait for the power to drop (stays here if JP1 is fitted)
-}
-
 void TaskPower(void *pvParameters) { // TASK: ring startup effect, power button countdown, shutdown, power off
   (void) pvParameters;
   int countdown = 0;
   byte spin = 0;               // ring LED lit during the shutdown animation
+  bool ringEstop = false;      // the ring shows the E-STOP (red); redrawn only on change
   unsigned long offAt = 0;     // millis() of the power off
   Serial.println("Power task: running.");
   for(int i = 0; i <= 100; i++) { // startup effect: ring fades in and out in blue
@@ -434,7 +433,13 @@ void TaskPower(void *pvParameters) { // TASK: ring startup effect, power button 
       for(int i = 0; i < LED_RING; i++) { strip.setPixelColor(LED_RING_FIRST + i, i == spin ? strip.Color(255, 80, 0) : 0); }
       strip.show();
       spin = (spin + 1) % LED_RING;
-      if ((long)(millis() - offAt) >= 0) { powerOff(); }
+      if ((long)(millis() - offAt) >= 0) { // deadline: all LEDs off, then the self power hold is released
+        Serial.println("Powering down now.");
+        strip.clear();
+        strip.show();
+        mainPowerOff();
+        while(1); // wait for the power to drop (stays here if JP1 is fitted)
+      }
     }
     else if (digitalRead(PAR_BTN)) { // button held: one more red ring LED per step
       strip.setPixelColor(LED_RING_FIRST + countdown, 255, 0, 0);
@@ -450,6 +455,12 @@ void TaskPower(void *pvParameters) { // TASK: ring startup effect, power button 
       for(int i = 0; i < LED_RING; i++) { strip.setPixelColor(LED_RING_FIRST + i, 0, 0, 0); }
       strip.show();
       countdown = 0;
+      ringEstop = false; // the ring was cleared: an active E-STOP is drawn again below
+    }
+    if (!shutDown && (countdown == 0) && (estop != ringEstop)) { // E-STOP: whole ring red, dark when released
+      for(int i = 0; i < LED_RING; i++) { strip.setPixelColor(LED_RING_FIRST + i, estop ? strip.Color(128, 0, 0) : 0); }
+      strip.show();
+      ringEstop = estop;
     }
     pause(PAUSE_POWER);
   }

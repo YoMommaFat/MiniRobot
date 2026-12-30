@@ -231,6 +231,8 @@ class MiniRobotAgent(BaseAgent):
             parts.append("Assist: " + (ASSIST_MODES[assist] if 0 <= assist < 4 else str(assist)))
             sides = [n for bit, n in ((1, "bal"), (2, "jobb")) if fault & bit]
             parts.append("hiba: " + (", ".join(sides) or "–"))
+            if len(b["stat"]) > 2 and b["stat"][2]:
+                parts.append("E-STOP aktív")
         if "pose" in b:
             x, y, th = b["pose"]
             parts.append(f"x {x:.2f} m, y {y:.2f} m, θ {th:.0f}°".replace(".", ","))

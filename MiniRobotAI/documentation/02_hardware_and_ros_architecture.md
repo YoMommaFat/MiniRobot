@@ -18,6 +18,7 @@ A Raspberry Pi-n futó [`arduino_bridge.py`](../minirobot_bringup/minirobot_brin
 | `/led_left`, `/led_right`, `/led_left_manual`, `/led_right_manual` | `std_msgs/msg/ColorRGBA` | A 0–1 közötti színkomponensekből 24 bites `0xRRGGBB` szín; az alfát nem használja. | `{"cmd":"ledL", "val":C}`, `{"cmd":"ledR", "val":C}` |
 | `/motor_assist` | `std_msgs/msg/UInt8` | Motor Assist mód: 0 = OFF, 1 = BUMP, 2 = CLIFF, 3 = ALL. | `{"cmd":"assist", "val":M}` |
 | `/system_shutdown` | `std_msgs/msg/Empty` | Leállítás a Pi felől (AI eszköz, webes gomb), lásd a 6. fejezetet. | `{"cmd":"pdn", "val":30000}` |
+| `/estop` | `std_msgs/msg/Bool` | E-STOP a webes felületről: `true` = aktív, `false` = feloldás. A firmware a feloldásig tiltja a motorokat; amíg a `stat` mást jelez, a híd újraküldi. | `{"cmd":"estop", "val":1}` |
 
 A `_manual` végű topikokra a webes felület kézi parancsai érkeznek. A kézi vezérlés nyer: az utolsó kézi parancs után 5 másodpercig a híd a `/cmd_vel`, `/led_left` és `/led_right` automatikus parancsait (a `behavior_node`-tól) eldobja.
 
@@ -40,7 +41,7 @@ Az Arduino a 64 bájtos soros vevőpufferét 16 ms-onként üríti, a LED-szalag
 | `"bump"` | `[BM_L, BM_R]` | `/arduino_sensors` | `std_msgs/msg/String` (JSON) | Web UI ütközésjelző ikonok és diagnosztika. |
 | `"cliff"` | `[6× infra érték]` | `/arduino_sensors` | `std_msgs/msg/String` (JSON) | Web UI szakadékjelzők és diagnosztika. |
 | `"dist"` | `[4× távolság érték]` | `/arduino_sensors` | `std_msgs/msg/String` (JSON) | Web UI távolságmérő sávok. |
-| `"stat"` | `[assist, fault]` | `/arduino_sensors` | `std_msgs/msg/String` (JSON) | Web UI: az érvényes Motor Assist mód (aktív gomb) és a motorhiba (0. bit bal, 1. bit jobb). |
+| `"stat"` | `[assist, fault, estop]` | `/arduino_sensors` | `std_msgs/msg/String` (JSON) | Web UI: az érvényes Motor Assist mód (aktív gomb), a motorhiba (0. bit bal, 1. bit jobb) és az E-STOP (0/1). |
 | `"enc"` | `[encL, encR]` | `/arduino_sensors` | `std_msgs/msg/String` (JSON) | Web UI kerékjeladó-számlálók (`Enc L`, `Enc R`). |
 | `"enc"` | `[encL, encR]` | `/odom` | `nav_msgs/msg/Odometry` | Odometria a bridge indulása óta: helyzet (`x` előre, `y` balra, m), irány (θ, balra pozitív, kvaternióként) és sebesség (`linear.x`, `angular.z`), `frame_id` = `odom`, `child_frame_id` = `base_link`. A két számláló változásából számol (kerék Ø40 mm, nyomtáv 92 mm, 2772 impulzus/fordulat); 2000 impulzusnál nagyobb ugrást (Arduino-reset) kihagy. Web UI: `Pos X`, `Pos Y` mm-ben, `Pos θ` fokban. |
 | `"pdn"` | `ms` (a firmware ennyi idő múlva kikapcsolja a tápot) | `/robot_state` = `SHUTDOWN` | `std_msgs/msg/String` | A főkapcsoló gombbal indított leállítás: a híd leállítja a Pi-t (6. fejezet). |
@@ -58,7 +59,7 @@ A [`web_ui/`](../web_ui/) mappában található böngészős felület ([`index.h
    * Fogadja az Ébredj gomb megnyomását.
 2. **Hardveres Műszerfal és Távirányítás (`ws://<robot_ip>:9090` – `rosbridge_websocket`):**
    * Feliratkozik az `/arduino_sensors` és `/battery_state` topikokra a szenzorok, a kerékjeladók és az akkumulátor állapotjelző csík kijelzéséhez.
-   * Mozgásparancsokat publikál a `/cmd_vel_manual` topikra a virtuális joystick használatakor (mozgatás közben legfeljebb 50 ms-onként, változatlan állásban 200 ms-onként), színt a `/led_left_manual`, `/led_right_manual` topikokra a LED-vezérlőkkel, és Motor Assist módot a `/motor_assist` topikra. A kézi parancsok 5 másodpercre elsőbbséget kapnak az automatikus mozgással és színezéssel szemben (5.3). A **KIKAPCSOLÁS** gomb megerősítés után a `/system_shutdown` topikra küld (6. fejezet).
+   * Mozgásparancsokat publikál a `/cmd_vel_manual` topikra a virtuális joystick használatakor (mozgatás közben legfeljebb 50 ms-onként, változatlan állásban 200 ms-onként), színt a `/led_left_manual`, `/led_right_manual` topikokra a LED-vezérlőkkel, és Motor Assist módot a `/motor_assist` topikra. A kézi parancsok 5 másodpercre elsőbbséget kapnak az automatikus mozgással és színezéssel szemben (5.3). Az **E-STOP** gomb azonnal az `/estop` topikra küld; aktív állapotban pirosan világít, és újabb megnyomásra, megerősítés után oldja fel a tiltást. A **KIKAPCSOLÁS** gomb megerősítés után a `/system_shutdown` topikra küld (6. fejezet).
 
 ---
 
@@ -105,6 +106,7 @@ A Gemini válaszideje 1–3 másodperc, ezért az ágens nem vezérli közvetlen
 | be | `/odom` | `nav_msgs/msg/Odometry` | A mozdulatok zárt hurkú végrehajtása (elfordulás szöge, megtett út). |
 | be | `/robot_state` | `std_msgs/msg/String` | `SLEEPING` esetén megáll, és az `AWAKE` jelig nem mozog; `SHUTDOWN` esetén megáll, többet nem mozog, és a LED-ek halvány narancsra váltanak. |
 | be | `/cmd_vel_manual`, `/led_left_manual`, `/led_right_manual` | mint a kézi parancsoké | A webes felület kézi parancsai: megszakítják a futó mozdulatot (5.3). |
+| be | `/arduino_sensors` | `std_msgs/msg/String` (JSON) | A `stat` üzenet E-STOP jele: aktív állapotban megáll, és a feloldásig nem indít mozgást. |
 | ki | `/cmd_vel` | `geometry_msgs/msg/Twist` | Sebességparancs a hídnak; csak mozdulat közben publikál, a végén 0-t küld. |
 | ki | `/led_left`, `/led_right` | `std_msgs/msg/ColorRGBA` | A fedélzeti LED-ek színe az arc színével együtt változik (5.1). |
 
@@ -165,6 +167,7 @@ Példa: `[akku 7,4 V | ütköző: – | szakadék: BE 12, KE 410, JE 398, BH 402
 | szakadék | `cliff` | Mind a 6 érzékelő nyers értéke (0–1023): BE, KE, JE = bal, középső, jobb első; BH, KH, JH = bal, középső, jobb hátsó. 32 alatt az érzékelő alatt nincs talaj. |
 | Assist | `stat` | Motor Assist mód: OFF, BUMP, CLIFF, ALL. |
 | hiba | `stat` | Motorhiba oldala, vagy `–`. |
+| E-STOP aktív | `stat` | Csak aktív vészleállításnál jelenik meg. |
 | x, y, θ | `/odom` | Helyzet a bridge indulása óta: x előre, y balra, θ balra pozitív. |
 
 A mezők magyarázata a rendszerpromptba ([`robot_prompt.json`](../robot_prompt.json)) kerül; hogy mit kezd az adatokkal, azt az ágens dönti el. Becsült többlet kérésenként kb. 250 token (magyarázat kb. 150–200, állapotsor kb. 50–70).
