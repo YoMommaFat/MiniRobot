@@ -97,6 +97,7 @@ class BehaviorNode(Node):
         self.led_auto = True
         self.led_state = None        # colour name of the current automatic LED state
         self.led_sent = (None, None)
+        self.motion_turn = False     # the current question was a motion command: no gestures in its answer
 
         self.cmd_vel_pub = self.create_publisher(Twist, "/cmd_vel", 10)
         self.led_left_pub = self.create_publisher(ColorRGBA, "/led_left", 10)
@@ -127,6 +128,8 @@ class BehaviorNode(Node):
     def on_face(self, msg: String):
         code = msg.data.strip().upper()
         self.get_logger().info(f"State code: {code}")
+        if code == "THINKING":
+            self.motion_turn = False  # the agent sends THINKING once at the start of every question
         if code in STATE_COLOR:
             self.set_auto_led(STATE_COLOR[code])
         if code == "ALERT":
@@ -207,6 +210,9 @@ class BehaviorNode(Node):
     # --- motion ---
 
     def start_gesture(self, code: str):
+        if self.motion_turn:
+            self.get_logger().info("Answer to a motion command: gesture skipped")
+            return
         if not self.can_move():
             return
         if not self.is_gesture or not self.segments:
@@ -214,6 +220,7 @@ class BehaviorNode(Node):
         self.run(GESTURES[code], self.base, gesture=True)
 
     def start_tool(self, segments: list):
+        self.motion_turn = True
         if not self.can_move():
             return
         self.run(segments, self.pose, gesture=False)
