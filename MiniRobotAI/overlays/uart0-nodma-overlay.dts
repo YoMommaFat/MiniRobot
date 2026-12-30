@@ -1,0 +1,13 @@
+/dts-v1/;
+/plugin/;
+
+/* RP1 UART0 (ttyAMA0) without DMA: the PL011 driver finds no "tx"/"rx" channel and falls back to interrupts */
+/ {
+	compatible = "brcm,bcm2712";
+	fragment@0 {
+		target = <&rp1_uart0>;
+		__overlay__ {
+			dma-names = "notx", "norx";
+		};
+	};
+};

@@ -30,8 +30,10 @@ class MuteableVAD:
         self.is_muted = False
         self._was_speech = False
         self.last_speech = None  # az utolsó beszédet tartalmazó keret ideje (válaszidő-méréshez)
+        self.last_block = None   # time of the last microphone block (the VAD sees every block)
     
     def __call__(self, audio_data, input_parameters):
+        self.last_block = time.monotonic()
         if self.is_muted:
             self._was_speech = False
             return False, {}
@@ -89,6 +91,7 @@ class Int16Whisper(OpenAIWhisper):
         return response.text
 
 TURN_TIMEOUT = 30.0  # mp: ha a felvétel lezárulta után ennyi ideig nem jön válasz, a mikrofon visszakapcsol
+MIC_TIMEOUT = 3.0    # s without microphone blocks: the capture has stalled
 
 # ROS 2 Node: a mikrofon némítása (váltott beszéd). A mikrofon néma, ha az alábbiak közül legalább egy igaz:
 #  - a felvétel lezárult (a RAI "stop" jele): a robot hallotta a kérdést, és a válaszig nem figyel.
@@ -116,7 +119,21 @@ class MuteListenerNode(Node):
         self.create_subscription(Bool, '/robot_speaking', self.on_speaking, 10)
         self.create_subscription(String, '/robot_state', self.on_robot_state, 10)
         self.mic_open = None
+        self.mic_missing = False
+        self.create_timer(1.0, self.check_mic)
         self.update()
+
+    def check_mic(self):
+        """Reports when the microphone stops delivering audio (and when it resumes)."""
+        last = self.muteable_vad.last_block
+        if last is None:
+            return
+        missing = time.monotonic() - last > MIC_TIMEOUT
+        if missing and not self.mic_missing:
+            self.get_logger().error(f"No audio from the microphone for {MIC_TIMEOUT:.0f} s (sound card stall?)")
+        elif self.mic_missing and not missing:
+            self.get_logger().info("Microphone audio resumed")
+        self.mic_missing = missing
 
     def on_voice_command(self, msg):
         if msg.data == "stop":  # vége a felvételnek, indul az átírás

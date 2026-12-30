@@ -26,11 +26,18 @@ class ArduinoBridge(Node):
         self.declare_parameter('serial_port', '/dev/ttyAMA0') 
         self.declare_parameter('baud_rate', 115200)
         
+        self.WRITE_TIMEOUT = 0.5  # s: a serial write that takes longer is reported as a stall
+        self.RX_TIMEOUT = 2.0     # s: no message from the Arduino for this long is reported
+        self.write_failing = False  # a write error is logged once, then its recovery
+        self.last_rx = None         # time of the last valid message from the Arduino
+        self.rx_missing = False
+
         port = self.get_parameter('serial_port').value
         baud = self.get_parameter('baud_rate').value
         
         try:
-            self.ser = serial.Serial(port, baud, timeout=0.1)
+            # write_timeout: a stalled UART raises an error instead of blocking the node forever
+            self.ser = serial.Serial(port, baud, timeout=0.1, write_timeout=self.WRITE_TIMEOUT)
             self.get_logger().info(f"Connected to Arduino on {port}")
         except Exception as e:
             self.get_logger().error(f"Serial connection failed: {e}")
@@ -80,6 +87,8 @@ class ArduinoBridge(Node):
         self.last_ticks = None   # previous [left, right] encoder counts
         self.last_enc_time = 0.0
         
+        self.create_timer(1.0, self.check_rx)
+
         # Start background thread for reading serial data
         if self.ser:
             self.read_thread = threading.Thread(target=self.serial_read_loop, daemon=True)
@@ -142,8 +151,13 @@ class ArduinoBridge(Node):
             try:
                 line = json.dumps(data, separators=(',', ':')) + "\n"  # no spaces: shorter message
                 self.ser.write(line.encode('utf-8'))
+                if self.write_failing:
+                    self.write_failing = False
+                    self.get_logger().info("Serial write recovered")
             except Exception as e:
-                self.get_logger().warn(f"Failed to send serial data: {e}")
+                if not self.write_failing:
+                    self.write_failing = True
+                    self.get_logger().error(f"Serial write failed (Pi -> Arduino stalled?): {e}")
 
     def serial_read_loop(self):
         """
@@ -156,6 +170,7 @@ class ArduinoBridge(Node):
                     if not line: continue
                     
                     data = json.loads(line)
+                    self.last_rx = time.monotonic()
                     cmd = data.get("cmd")
                     val = data.get("val")
                     
@@ -176,6 +191,17 @@ class ArduinoBridge(Node):
                     pass
             else:
                 time.sleep(0.01)
+
+    def check_rx(self):
+        """Reports when the Arduino stops sending (and when it resumes)."""
+        if self.last_rx is None:
+            return
+        missing = time.monotonic() - self.last_rx > self.RX_TIMEOUT
+        if missing and not self.rx_missing:
+            self.get_logger().error(f"No data from the Arduino for {self.RX_TIMEOUT:.0f} s")
+        elif self.rx_missing and not missing:
+            self.get_logger().info("Arduino data resumed")
+        self.rx_missing = missing
 
     def begin_shutdown(self, from_pi):
         """Common shutdown: firmware power-off countdown, SHUTDOWN state, then OS poweroff."""

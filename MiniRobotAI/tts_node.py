@@ -33,6 +33,7 @@ SENTENCE_ENDS = ".!?\n"
 END_OF_ANSWER = None    # jelölő a mondatsorban: a válasz véget ért
 TAIL_SECONDS = 0.5      # utócsengés: ennyit várunk a mikrofon visszakapcsolása előtt (> az ASR 0,4 mp-es előpuffere)
 ANSWER_TIMEOUT = 15.0   # biztosíték, ha a válasz vége jel elmaradna
+STALL_MARGIN = 3.0      # s past the expected end of the written audio: aplay is stuck (sound card stall)
 
 
 class TTSNode(Node):
@@ -56,7 +57,11 @@ class TTSNode(Node):
         self.first_sentence_queued = False  # válaszidő-méréshez: a válasz első mondata már a sorban van
         self.sentences = queue.Queue()
         self.speak_timer = None
+        self.aplay = None        # the running aplay, for the stall watchdog
+        self.audio_end = 0.0     # monotonic time when the audio written so far finishes playing
+        self.deadline = None     # set while blocked on aplay: past it, aplay is considered stuck
         threading.Thread(target=self.speaker_loop, daemon=True).start()
+        self.create_timer(0.5, self.check_stall)
         self.get_logger().info("Local TTS (Piper) node started. Waiting for text...")
 
     # --- Szöveg fogadása (ROS szál): érzelemkódok kivágása, mondatokra bontás ---
@@ -113,12 +118,18 @@ class TTSNode(Node):
             if first:
                 self.set_speaking(True)  # mikrofon némítása, még a hang előtt
                 aplay = self.start_aplay()
+                self.aplay = aplay
+                self.audio_end = time.monotonic()
             try:
                 timing = first  # válaszidő-mérés: a válasz első hangja
                 if timing:
                     mark("piper_start")
                 for chunk in self.voice.synthesize(item):
-                    aplay.stdin.write(chunk.audio_int16_bytes)
+                    data = chunk.audio_int16_bytes
+                    self.audio_end = max(time.monotonic(), self.audio_end) + len(data) / 2 / self.voice.config.sample_rate
+                    self.deadline = self.audio_end + STALL_MARGIN
+                    aplay.stdin.write(data)
+                    self.deadline = None
                     if timing:
                         mark("audio_out", audio_s=round(len(chunk.audio_int16_bytes) / 2 / self.voice.config.sample_rate, 2))
                         timing = False
@@ -148,10 +159,22 @@ class TTSNode(Node):
         if self.speak_timer is not None:
             self.speak_timer.join()  # a száj indulása mindenképp a leállása előtt menjen ki
             self.speak_timer = None
+        self.deadline = max(time.monotonic(), self.audio_end) + STALL_MARGIN
         aplay.wait()
+        self.deadline = None
+        self.aplay = None
         self.set_mouth(False)
         time.sleep(TAIL_SECONDS)
         self.set_speaking(False)
+
+    def check_stall(self):
+        """Kills a stuck aplay: the speaker thread then finishes the answer and the microphone is released."""
+        deadline, aplay = self.deadline, self.aplay
+        if deadline is None or aplay is None or time.monotonic() < deadline:
+            return
+        self.deadline = None
+        self.get_logger().error("aplay stuck past the end of the audio (sound card stall?): killed")
+        aplay.kill()
 
     def set_speaking(self, speaking: bool):
         msg = Bool()
