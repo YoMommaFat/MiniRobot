@@ -5,7 +5,7 @@
     "_szekcio": "Beszédfelismerés (asr_node.py) – Mikrofon figyelés (Silero VAD) és beszéd-szöveg átalakítás (Groq Whisper API).",
 
     "_model_name_info": "A Groq felhőben futó Whisper modell típusa (pl. 'whisper-large-v3' vagy 'whisper-large-v3-turbo').",
-    "model_name": "whisper-large-v3",
+    "model_name": "whisper-large-v3-turbo",
 
     "_language_info": "A felismert beszéd nyelve (ISO kód: 'hu' = magyar, 'en' = angol).",
     "language": "hu",
