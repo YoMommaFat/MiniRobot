@@ -67,6 +67,8 @@ ASR_LOG_PATH = os.path.expanduser("~/minirobot_asr.log")  # debug.asr_log: one t
 class Int16Whisper(OpenAIWhisper):
     on_error = None
     log_path = None  # set when debug.asr_log is on
+    no_speech_max = 0.2   # hallucination filter, from robot_config.json (asr.no_speech_max, asr.logprob_min)
+    logprob_min = -0.6
 
     def transcribe(self, data):
         try:
@@ -80,15 +82,19 @@ class Int16Whisper(OpenAIWhisper):
             if self.on_error is not None:
                 self.on_error(ASR_LIMIT_REPLY if isinstance(e, RateLimitError) else ASR_ERROR_REPLY)
             return ""
-        # Each segment followed by its no_speech_prob / avg_logprob, to tune a hallucination filter
-        segments = " ".join(f"{s.text.strip()} [{s.no_speech_prob:.2f}/{s.avg_logprob:.2f}]" for s in (response.segments or []))
-        get_logger('asr_node').info(f"Transcript: {segments}")
+        segs = response.segments or []
+        kept = [s.no_speech_prob <= self.no_speech_max and s.avg_logprob >= self.logprob_min for s in segs]
+        # Each segment followed by its no_speech_prob / avg_logprob; dropped ones are marked
+        shown = " ".join(f"{s.text.strip()} [{s.no_speech_prob:.2f}/{s.avg_logprob:.2f}{'' if k else ' dropped'}]"
+                         for s, k in zip(segs, kept))
+        get_logger('asr_node').info(f"Transcript: {shown}")
         if self.log_path is not None:
             stamp = time.strftime("%Y-%m-%d %H:%M:%S")
             with open(self.log_path, "a", encoding="utf-8") as f:
-                for s in (response.segments or []):
-                    f.write(f"{stamp}\t{s.no_speech_prob:.2f}\t{s.avg_logprob:.2f}\t{s.text.strip()}\n")
-        return response.text
+                for s, k in zip(segs, kept):
+                    f.write(f"{stamp}\t{s.no_speech_prob:.2f}\t{s.avg_logprob:.2f}\t{'ok' if k else 'drop'}\t{s.text.strip()}\n")
+        # Empty when every segment is dropped: the microphone reopens as for an empty transcript
+        return " ".join(s.text.strip() for s, k in zip(segs, kept) if k)
 
 TURN_TIMEOUT = 30.0  # mp: ha a felvétel lezárulta után ennyi ideig nem jön válasz, a mikrofon visszakapcsol
 MIC_TIMEOUT = 3.0    # s without microphone blocks: the capture has stalled
@@ -219,6 +225,8 @@ def main():
     vad_threshold = asr_cfg.get("vad_threshold", 0.4)
     grace_period = asr_cfg.get("grace_period", 1.0)
     device_name = asr_cfg.get("device_name", "default")
+    no_speech_max = asr_cfg.get("no_speech_max", 0.2)
+    logprob_min = asr_cfg.get("logprob_min", -0.6)
 
     mic_config = SoundDeviceConfig(
         stream=True,
@@ -235,6 +243,8 @@ def main():
     # CLOUD GROQ API (Lightning fast)
     get_logger('asr_node').info(f"Connecting to Groq API ({model_name}, lang={language})...")
     transcription_model = Int16Whisper(model_name=model_name, sample_rate=sample_rate, language=language)
+    transcription_model.no_speech_max = no_speech_max
+    transcription_model.logprob_min = logprob_min
     if cfg.get("debug", {}).get("asr_log", False):
         transcription_model.log_path = ASR_LOG_PATH
         get_logger('asr_node').info(f"ASR log on: {ASR_LOG_PATH}")

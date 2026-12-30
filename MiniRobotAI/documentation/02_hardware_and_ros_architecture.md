@@ -90,6 +90,8 @@ A robot váltott beszéddel működik: amíg a kérdésen dolgozik és válaszol
 
 A mikrofon állapotát az ASR a `/mic_open` topikon teszi közzé (a később induló csomópontok is megkapják az utolsó értéket). A „Figyelek” felirat kizárólag ebből jön, így pontosan akkor jelenik meg, amikor a robot ténylegesen figyel. A `/robot_mouth` a száj mozgását és a „Beszélek” feliratot indítja, akkor, amikor az első hang ténylegesen megszólal; a beszéd végén a felirat eltűnik, és a mikrofon kinyílásakor jön a „Figyelek”.
 
+A Whisper zajra (köhögés, motor, csend) is ad szöveget, jellemzően „Köszönöm” vagy „Köszönöm, hogy megnézted!”. Ezért az asr_node a leirat minden szakaszánál megnézi a nincs-beszéd valószínűséget (`no_speech_prob`) és az átlagos bizonyosságot (`avg_logprob`), és elhagyja azt a szakaszt, amelyiknél az előbbi nagyobb a `robot_config.json` `asr.no_speech_max` értékénél (0,2), vagy az utóbbi kisebb az `asr.logprob_min` értékénél (−0,6). Ha minden szakasz kiesik, a leirat üres, és a mikrofon visszakapcsol. A kiszűrt szakaszokat a terminál és a `debug.asr_log` napló is jelöli.
+
 Alvás közben az arc kék, csukott szemű, alatta az Ébredj gomb látszik. Ébredéskor (`BOOTING`) az arc szívszemes, figyeléskor (`LISTENING`) alaparcra vált, így a válasz érzelme nem marad az arcon.
 
 ---

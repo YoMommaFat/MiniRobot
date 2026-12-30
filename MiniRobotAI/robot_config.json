@@ -20,7 +20,13 @@
     "grace_period": 1.0,
 
     "_device_name_info": "Bemeneti mikrofon hangeszköz neve a rendszerben ('default' = alapértelmezett rendszer-mikrofon).",
-    "device_name": "default"
+    "device_name": "default",
+
+    "_no_speech_max_info": "Hallucinációszűrő: a leirat egy szakasza kimarad, ha a nincs-beszéd valószínűség (no_speech_prob) ennél nagyobb.",
+    "no_speech_max": 0.2,
+
+    "_logprob_min_info": "Hallucinációszűrő: a szakasz kimarad, ha az átlagos logprob (avg_logprob) ennél kisebb.",
+    "logprob_min": -0.6
   },
 
   "tts": {
@@ -52,7 +58,7 @@
     "_latency_log_info": "Ha true, a válaszidő lépéseit (beszéd vége, leirat, Gemini, Piper, első hang) a ~/minirobot_latency.log fájlba írja. Az asr_node, az agent és a tts_node indításkor olvassa.",
     "latency_log": true,
 
-    "_asr_log_info": "Ha true, az asr_node minden leiratszakaszt egy sorban a ~/minirobot_asr.log fájlba ír: időpont, nincs-beszéd valószínűség (no_speech_prob), átlagos logprob (avg_logprob), szöveg, tabulátorral elválasztva. Indításkor olvassa.",
+    "_asr_log_info": "Ha true, az asr_node minden leiratszakaszt egy sorban a ~/minirobot_asr.log fájlba ír: időpont, nincs-beszéd valószínűség (no_speech_prob), átlagos logprob (avg_logprob), szűrő (ok = megmaradt, drop = kiszűrve), szöveg, tabulátorral elválasztva. Indításkor olvassa.",
     "asr_log": true
   }
 }
