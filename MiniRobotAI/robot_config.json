@@ -50,6 +50,9 @@
     "_szekcio": "Hibakeresés és mérés.",
 
     "_latency_log_info": "Ha true, a válaszidő lépéseit (beszéd vége, leirat, Gemini, Piper, első hang) a ~/minirobot_latency.log fájlba írja. Az asr_node, az agent és a tts_node indításkor olvassa.",
-    "latency_log": false
+    "latency_log": false,
+
+    "_asr_log_info": "Ha true, az asr_node minden leiratszakaszt egy sorban a ~/minirobot_asr.log fájlba ír: időpont, nincs-beszéd valószínűség (no_speech_prob), átlagos logprob (avg_logprob), szöveg, tabulátorral elválasztva. Indításkor olvassa.",
+    "asr_log": false
   }
 }

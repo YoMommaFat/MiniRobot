@@ -55,6 +55,7 @@ class MuteableVAD:
 
 ASR_ERROR_REPLY = "[SORRY] Most nem hallom, mit mondasz, nem érem el a leiratozót."
 ASR_LIMIT_REPLY = "[SORRY] Elfogyott a leiratozási keretem, egy darabig nem hallom, mit mondasz."
+ASR_LOG_PATH = os.path.expanduser("~/minirobot_asr.log")  # debug.asr_log: one tab-separated line per segment
 
 
 # A RAI OpenAIWhisper 32 bites lebegőpontos WAV-ot küld, pedig a mikrofon 16 bites: ez kétszer akkora
@@ -63,6 +64,7 @@ ASR_LIMIT_REPLY = "[SORRY] Elfogyott a leiratozási keretem, egy darabig nem hal
 # a RAI leiratozó szála így nem omlik össze.
 class Int16Whisper(OpenAIWhisper):
     on_error = None
+    log_path = None  # set when debug.asr_log is on
 
     def transcribe(self, data):
         try:
@@ -79,6 +81,11 @@ class Int16Whisper(OpenAIWhisper):
         # Each segment followed by its no_speech_prob / avg_logprob, to tune a hallucination filter
         segments = " ".join(f"{s.text.strip()} [{s.no_speech_prob:.2f}/{s.avg_logprob:.2f}]" for s in (response.segments or []))
         get_logger('asr_node').info(f"Transcript: {segments}")
+        if self.log_path is not None:
+            stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+            with open(self.log_path, "a", encoding="utf-8") as f:
+                for s in (response.segments or []):
+                    f.write(f"{stamp}\t{s.no_speech_prob:.2f}\t{s.avg_logprob:.2f}\t{s.text.strip()}\n")
         return response.text
 
 TURN_TIMEOUT = 30.0  # mp: ha a felvétel lezárulta után ennyi ideig nem jön válasz, a mikrofon visszakapcsol
@@ -186,7 +193,8 @@ class MuteListenerNode(Node):
 def main():
     config_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "robot_config.json")
     with open(config_path, "r", encoding="utf-8") as f:
-        asr_cfg = json.load(f).get("asr", {})
+        cfg = json.load(f)
+    asr_cfg = cfg.get("asr", {})
 
     sample_rate = asr_cfg.get("sample_rate", 16000)
     model_name = asr_cfg.get("model_name", "whisper-large-v3")
@@ -210,6 +218,9 @@ def main():
     # CLOUD GROQ API (Lightning fast)
     get_logger('asr_node').info(f"Connecting to Groq API ({model_name}, lang={language})...")
     transcription_model = Int16Whisper(model_name=model_name, sample_rate=sample_rate, language=language)
+    if cfg.get("debug", {}).get("asr_log", False):
+        transcription_model.log_path = ASR_LOG_PATH
+        get_logger('asr_node').info(f"ASR log on: {ASR_LOG_PATH}")
     
     vad_model = SileroVAD(sample_rate, vad_threshold)
     
