@@ -442,6 +442,15 @@ speaker-test -c 2 -t wav -l 1
 ```
 Ha halk, a hangszóró-erősítő fokozatosan emelhető: `amixer -c wm8960soundcard sset 'Speaker' 100%`, `'Speaker AC' 3`, `'Speaker DC' 3`.
 
+A mikrofon erősítésének nagyobb része a lánc elején, a bemeneti boostban van: boost +20 dB, analóg PGA (`Capture`) +12,75 dB, digitális (`ADC PCM`) +12,5 dB, összesen kb. +45 dB. Így kisebb az alapzaj, mint a PGA maximumán, és hangos, közeli beszédnél sem torzít. A szinteket a [`mic_test.py`](../mic_test.py) szkript méri.
+```bash
+amixer -c wm8960soundcard cset name='Left Input Boost Mixer LINPUT1 Volume' 2
+amixer -c wm8960soundcard cset name='Right Input Boost Mixer RINPUT1 Volume' 2
+amixer -c wm8960soundcard cset name='Capture Volume' 40,40
+amixer -c wm8960soundcard cset name='ADC PCM Capture Volume' 220,220
+```
+A PipeWire a `Capture` értékét a rendszer hangbeállításainak mikrofoncsúszkájából is visszaállíthatja; újraindítás után az `amixer -c wm8960soundcard sget Capture` kimenetében 40-nek kell lennie.
+
 Mentés, hogy újraindítás után is megmaradjon:
 ```bash
 sudo alsactl store
