@@ -3,6 +3,7 @@
 throttle flags are logged every second. Every line is written to disk at once, so the log survives a power loss.
 Run with the robot stack stopped: sudo python3 power_test.py [sound]   Stop: Ctrl+C
 With "sound" the speaker plays pink noise without pauses during the whole test (set the volume beforehand).
+With "monitor" there is no load: only the input voltage and the throttle flags, as fast as possible, until Ctrl+C.
 Log: ~/power_test.log (after a shutdown: tail -30 ~/power_test.log)."""
 
 import multiprocessing
@@ -50,7 +51,32 @@ def start_sound():
     return subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def monitor():
+    """Fast logging without load: EXT5V and throttle flags as often as vcgencmd allows, every line on disk at once."""
+    with open(LOG, "a", encoding="utf-8") as log:
+        def write(line):
+            print(line)
+            log.write(line + "\n")
+            log.flush()
+            os.fsync(log.fileno())
+
+        write(f"--- power monitor {time.strftime('%F %T')} ---")
+        write("time          EXT5V V  throttled")
+        try:
+            while True:
+                ext5v = re.search(r"=([\d.]+)V", vc("pmic_read_adc", "EXT5V_V"))
+                throttled = vc("get_throttled").strip().split("=")[-1]
+                now = time.time()
+                write(f"{time.strftime('%T', time.localtime(now))}.{int(now % 1 * 1000):03d}  "
+                      f"{float(ext5v.group(1)) if ext5v else float('nan'):7.3f}  {throttled:>9}")
+        except KeyboardInterrupt:
+            write("--- stopped ---")
+
+
 def main():
+    if "monitor" in sys.argv[1:]:
+        monitor()
+        return
     workers = []
     sound = start_sound() if "sound" in sys.argv[1:] else None
     with open(LOG, "a", encoding="utf-8") as log:
