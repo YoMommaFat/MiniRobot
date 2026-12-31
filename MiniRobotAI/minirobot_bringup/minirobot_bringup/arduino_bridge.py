@@ -79,9 +79,6 @@ class ArduinoBridge(Node):
         self.last_mot = [0, 0]
         self.last_cmd_vel = 0.0
         self.create_timer(0.2, self.resend_mot)
-        # only the latest /cmd_vel is sent, as soon as the gap allows
-        self.mot_pending = False
-        self.create_timer(0.01, self.send_pending_mot)
 
         # --- Odometry state (pose since the bridge started) ---
         self.x = 0.0
@@ -122,20 +119,14 @@ class ArduinoBridge(Node):
         mms_l = max(min(int(v_left * 1000), self.max_wheel_mms), -self.max_wheel_mms)
         mms_r = max(min(int(v_right * 1000), self.max_wheel_mms), -self.max_wheel_mms)
 
-        # 3. Stored; send_pending_mot() sends it when the serial gap allows
+        # 3. Sent at once: the sources already send at most every SEND_GAP
         self.last_mot = [mms_l, mms_r]
         self.last_cmd_vel = time.monotonic()
-        self.mot_pending = True
-
-    def send_pending_mot(self):
-        if self.mot_pending and time.monotonic() >= self.send_ok_at:
-            self.mot_pending = False
-            self.send_json({"cmd": "mot", "val": self.last_mot})
+        self.send_json({"cmd": "mot", "val": self.last_mot})
 
     def resend_mot(self):
         if time.monotonic() - self.last_cmd_vel > 0.5:
             self.last_mot = [0, 0]
-        self.mot_pending = False
         self.send_json({"cmd": "mot", "val": self.last_mot})
 
     def set_led(self, cmd, msg, manual=False):
