@@ -4,11 +4,13 @@ throttle flags are logged every second. Every line is written to disk at once, s
 Run with the robot stack stopped: sudo python3 power_test.py [sound]   Stop: Ctrl+C
 With "sound" the speaker plays pink noise without pauses during the whole test (set the volume beforehand).
 With "monitor" there is no load: only the input voltage and the throttle flags, as fast as possible, until Ctrl+C.
+With "wifi" the same monitor runs while UDP packets are sent to the default gateway as fast as possible (Wi-Fi TX load).
 Log: ~/power_test.log (after a shutdown: tail -30 ~/power_test.log)."""
 
 import multiprocessing
 import os
 import re
+import socket
 import subprocess
 import sys
 import time
@@ -51,8 +53,29 @@ def start_sound():
     return subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def monitor():
-    """Fast logging without load: EXT5V and throttle flags as often as vcgencmd allows, every line on disk at once."""
+def wifi_blast():
+    """Sends 1400-byte UDP packets to the default gateway's discard port without pause: keeps the Wi-Fi transmitter busy."""
+    gateway = re.search(r"default via (\S+)", subprocess.run(["ip", "route"], capture_output=True, text=True).stdout).group(1)
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    data = bytes(1400)
+    while True:
+        try:
+            sock.sendto(data, (gateway, 9))
+        except OSError:
+            time.sleep(0.001)  # send buffer full: the radio is saturated
+
+
+def tx_bytes():
+    with open("/sys/class/net/wlan0/statistics/tx_bytes") as f:
+        return int(f.read())
+
+
+def monitor(wifi=False):
+    """Fast logging: EXT5V, throttle flags and Wi-Fi TX rate as often as vcgencmd allows, every line on disk at once."""
+    blaster = None
+    if wifi:
+        blaster = multiprocessing.Process(target=wifi_blast, daemon=True)
+        blaster.start()
     with open(LOG, "a", encoding="utf-8") as log:
         def write(line):
             print(line)
@@ -60,22 +83,28 @@ def monitor():
             log.flush()
             os.fsync(log.fileno())
 
-        write(f"--- power monitor {time.strftime('%F %T')} ---")
-        write("time          EXT5V V  throttled")
+        write(f"--- power monitor {time.strftime('%F %T')}{', Wi-Fi TX load' if wifi else ''} ---")
+        write("time          EXT5V V  throttled  Wi-Fi TX Mbit/s")
+        last_t, last_b = time.time(), tx_bytes()
         try:
             while True:
                 ext5v = re.search(r"=([\d.]+)V", vc("pmic_read_adc", "EXT5V_V"))
                 throttled = vc("get_throttled").strip().split("=")[-1]
-                now = time.time()
+                now, b = time.time(), tx_bytes()
+                rate = (b - last_b) * 8 / 1e6 / max(now - last_t, 1e-3)
+                last_t, last_b = now, b
                 write(f"{time.strftime('%T', time.localtime(now))}.{int(now % 1 * 1000):03d}  "
-                      f"{float(ext5v.group(1)) if ext5v else float('nan'):7.3f}  {throttled:>9}")
+                      f"{float(ext5v.group(1)) if ext5v else float('nan'):7.3f}  {throttled:>9}  {rate:15.1f}")
         except KeyboardInterrupt:
             write("--- stopped ---")
+        finally:
+            if blaster:
+                blaster.terminate()
 
 
 def main():
-    if "monitor" in sys.argv[1:]:
-        monitor()
+    if "monitor" in sys.argv[1:] or "wifi" in sys.argv[1:]:
+        monitor(wifi="wifi" in sys.argv[1:])
         return
     workers = []
     sound = start_sound() if "sound" in sys.argv[1:] else None
