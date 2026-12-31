@@ -167,35 +167,29 @@ class ArduinoBridge(Node):
         Continuously reads JSON from Arduino and publishes to ROS topics
         """
         while rclpy.ok():
-            if self.ser.in_waiting > 0:
-                try:
-                    line = self.ser.readline().decode('utf-8').strip()
-                    if not line: continue
-                    
-                    data = json.loads(line)
-                    self.last_rx = time.monotonic()
-                    cmd = data.get("cmd")
-                    val = data.get("val")
-                    
-                    if cmd == "pdn":
-                        self.begin_shutdown(from_pi=False)
-                    elif cmd == "pwr":
-                        self.publish_battery(val)
-                    elif cmd == "enc":
-                        self.process_odometry(val)
-                    elif cmd == "stat" and self.estop_req is not None and len(val) > 2 and bool(val[2]) != self.estop_req:
-                        self.send_json({"cmd": "estop", "val": int(self.estop_req)})  # lost or not yet applied
-                    
-                    if cmd in ["bump", "cliff", "dist", "pwr", "enc", "stat"]:
-                        msg = String()
-                        msg.data = json.dumps({"type": cmd, "val": val})
-                        self.sensor_pub.publish(msg)
-                        
-                except Exception as e:
-                    # Ignore malformed lines
-                    pass
-            else:
-                time.sleep(0.01)
+            line = self.ser.readline().decode('utf-8', errors='ignore').strip()  # waits for data, at most the port timeout
+            if not line: continue
+            try:
+                data = json.loads(line)
+                self.last_rx = time.monotonic()
+                cmd = data.get("cmd")
+                val = data.get("val")
+
+                if cmd == "pdn":
+                    self.begin_shutdown(from_pi=False)
+                elif cmd == "pwr":
+                    self.publish_battery(val)
+                elif cmd == "enc":
+                    self.process_odometry(val)
+                elif cmd == "stat" and self.estop_req is not None and len(val) > 2 and bool(val[2]) != self.estop_req:
+                    self.send_json({"cmd": "estop", "val": int(self.estop_req)})  # lost or not yet applied
+
+                if cmd in ["bump", "cliff", "dist", "pwr", "enc", "stat"]:
+                    msg = String()
+                    msg.data = json.dumps({"type": cmd, "val": val})
+                    self.sensor_pub.publish(msg)
+            except Exception:
+                pass  # malformed line
 
     def set_estop(self, active):
         self.get_logger().info(f"E-STOP {'on' if active else 'released'}")
