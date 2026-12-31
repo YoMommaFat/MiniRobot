@@ -2,7 +2,7 @@
 """Pi 5 power test: CPU load in steps (0-4 cores) while the PMIC input voltage, board power, temperature and
 throttle flags are logged every second. Every line is written to disk at once, so the log survives a power loss.
 Run with the robot stack stopped: sudo python3 power_test.py [sound]   Stop: Ctrl+C
-With "sound" the speaker plays the test voice continuously during the whole test (set the volume beforehand).
+With "sound" the speaker plays pink noise without pauses during the whole test (set the volume beforehand).
 Log: ~/power_test.log (after a shutdown: tail -30 ~/power_test.log)."""
 
 import multiprocessing
@@ -41,12 +41,13 @@ def sample():
 
 
 def start_sound():
-    """Endless test voice on the speaker, run as the desktop user (root has no access to the user's PipeWire)."""
+    """Endless pink noise on the speaker, run as the desktop user (root has no access to the user's PipeWire)."""
     user, uid = os.environ.get("SUDO_USER"), os.environ.get("SUDO_UID")
-    cmd = ["speaker-test", "-D", "default", "-c", "2", "-t", "wav", "-l", "0"]
+    cmd = ["speaker-test", "-D", "default", "-c", "2", "-t", "pink", "-l", "0"]
     if user and uid:
-        cmd = ["sudo", "-u", user, "env", f"XDG_RUNTIME_DIR=/run/user/{uid}"] + cmd
-    return subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        cmd = ["runuser", "-u", user, "--", "env", f"XDG_RUNTIME_DIR=/run/user/{uid}"] + cmd
+    # no terminal for the child: sudo would switch the terminal to raw mode and break the table
+    return subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def main():
@@ -79,7 +80,7 @@ def main():
             for p in workers:
                 p.terminate()
             if sound:
-                subprocess.run(["pkill", "-f", "speaker-test -D default -c 2 -t wav"])
+                subprocess.run(["pkill", "-f", "speaker-test -D default -c 2 -t pink"])
 
 
 if __name__ == "__main__":
