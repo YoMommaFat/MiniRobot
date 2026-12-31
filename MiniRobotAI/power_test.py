@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Pi 5 power test: CPU load in steps (0-4 cores) while the PMIC input voltage, board power, temperature and
 throttle flags are logged every second. Every line is written to disk at once, so the log survives a power loss.
-Run with the robot stack stopped: sudo python3 power_test.py   Stop: Ctrl+C
+Run with the robot stack stopped: sudo python3 power_test.py [sound]   Stop: Ctrl+C
+With "sound" the speaker plays the test voice continuously during the whole test (set the volume beforehand).
 Log: ~/power_test.log (after a shutdown: tail -30 ~/power_test.log)."""
 
 import multiprocessing
 import os
 import re
 import subprocess
+import sys
 import time
 
 STEP_S = 30            # seconds per load step
@@ -38,8 +40,18 @@ def sample():
     return ext5v, power, temp, throttled, clock
 
 
+def start_sound():
+    """Endless test voice on the speaker, run as the desktop user (root has no access to the user's PipeWire)."""
+    user, uid = os.environ.get("SUDO_USER"), os.environ.get("SUDO_UID")
+    cmd = ["speaker-test", "-D", "default", "-c", "2", "-t", "wav", "-l", "0"]
+    if user and uid:
+        cmd = ["sudo", "-u", user, "env", f"XDG_RUNTIME_DIR=/run/user/{uid}"] + cmd
+    return subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def main():
     workers = []
+    sound = start_sound() if "sound" in sys.argv[1:] else None
     with open(LOG, "a", encoding="utf-8") as log:
         def write(line):
             print(line)
@@ -47,7 +59,8 @@ def main():
             log.flush()
             os.fsync(log.fileno())  # on disk before the next sample: survives a sudden power loss
 
-        write(f"--- power test {time.strftime('%F %T')}: steps {STEPS} cores, {STEP_S} s each ---")
+        write(f"--- power test {time.strftime('%F %T')}: steps {STEPS} cores, {STEP_S} s each"
+              f"{', with sound' if sound else ''} ---")
         write("time      cores  EXT5V V  power W  temp °C  throttled  ARM MHz")
         try:
             for cores in STEPS:
@@ -65,6 +78,8 @@ def main():
         finally:
             for p in workers:
                 p.terminate()
+            if sound:
+                subprocess.run(["pkill", "-f", "speaker-test -D default -c 2 -t wav"])
 
 
 if __name__ == "__main__":
