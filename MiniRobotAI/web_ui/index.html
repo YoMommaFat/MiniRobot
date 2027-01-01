@@ -51,6 +51,9 @@
     </div>
 
     <!-- DEBUG MŰSZERFAL (A ⚙️ gombbal nyílik) -->
+    <!-- RENDSZERADATOK: a konzol fölött, csak nyitott konzolnál (dashboard.js) -->
+    <div id="sys-stats">CPU --%   -- °C   FAN --%</div>
+
     <div id="debug-panel">
         <!-- 1. OSZLOP -->
         <div class="debug-col">
@@ -98,6 +101,7 @@
                 <div>Pos Y: <span id="odom-y">0</span> mm</div>
                 <div>Pos &theta;: <span id="odom-th">0</span>&deg;</div>
             </div>
+            <button class="panic-btn" onclick="sendPanic()">E-STOP</button>
         </div>
         
         <!-- 3. OSZLOP -->
@@ -123,7 +127,8 @@
                 <button class="assist-btn" onclick="sendAssist(2)">CLIFF</button>
                 <button class="assist-btn" onclick="sendAssist(3)">ALL</button>
             </div>
-            <button class="panic-btn" onclick="sendPanic()">E-STOP</button>
+            <!-- a felirat a robot állapotát követi (body.sleeping, face.js), akkor is, ha az AI altatta el -->
+            <button class="sleep-btn" onclick="toggleSleep()"><span class="awake-label">ALTATÁS</span><span class="sleep-label">ÉBRESZTÉS</span></button>
             <button class="shutdown-btn" onclick="sendShutdown()">KIKAPCSOLÁS</button>
         </div>
     </div>

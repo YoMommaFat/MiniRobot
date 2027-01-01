@@ -52,6 +52,13 @@
     "ws_port": 8765
   },
 
+  "bridge": {
+    "_szekcio": "Arduino híd (arduino_bridge.py).",
+
+    "_publish_tf_info": "Ha true, a híd az /odom mellett az odom -> base_link transzformációt is küldi a /tf topikra (RViz, navigáció). Indításkor olvassa.",
+    "publish_tf": false
+  },
+
   "debug": {
     "_szekcio": "Hibakeresés és mérés.",
 

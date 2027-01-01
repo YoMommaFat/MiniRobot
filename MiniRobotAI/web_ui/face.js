@@ -184,6 +184,8 @@ function connectWebSocket() {
                 setStatus(data.value);
             } else if (data.type === 'user_text') {
                 showUserText(data.value);
+            } else if (data.type === 'stats') {
+                showStats(data);  // dashboard.js: the line above the console
             }
         } catch (e) {
             console.error("Error parsing WebSocket message:", e);

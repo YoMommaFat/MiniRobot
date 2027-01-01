@@ -46,7 +46,7 @@ Az Arduino a 64 bájtos soros vevőpufferét 16 ms-onként üríti, a LED-szalag
 | `"enc"` | `[encL, encR]` | `/arduino_sensors` | `std_msgs/msg/String` (JSON) | Web UI kerékjeladó-számlálók (`Enc L`, `Enc R`). |
 | `"enc"` | `[encL, encR]` | `/odom` | `nav_msgs/msg/Odometry` | Odometria a bridge indulása óta: helyzet (`x` előre, `y` balra, m), irány (θ, balra pozitív, kvaternióként) és sebesség (`linear.x`, `angular.z`), `frame_id` = `odom`, `child_frame_id` = `base_link`. A két számláló változásából számol (kerék Ø40 mm, nyomtáv 92 mm, 2772 impulzus/fordulat); 2000 impulzusnál nagyobb ugrást (Arduino-reset) kihagy. Web UI: `Pos X`, `Pos Y` mm-ben, `Pos θ` fokban. |
 | `"pdn"` | `ms` (a firmware ennyi idő múlva kikapcsolja a tápot) | `/robot_state` = `SHUTDOWN` | `std_msgs/msg/String` | A főkapcsoló gombbal indított leállítás: a híd leállítja a Pi-t (6. fejezet). |
-| `"enc"` | `[encL, encR]` | `/tf` | `tf2_msgs/msg/TFMessage` | Az `odom` → `base_link` transzformáció, ugyanazzal a helyzettel és időbélyeggel, mint az `/odom` (RViz, navigáció). |
+| `"enc"` | `[encL, encR]` | `/tf` | `tf2_msgs/msg/TFMessage` | Az `odom` → `base_link` transzformáció, ugyanazzal a helyzettel és időbélyeggel, mint az `/odom` (RViz, navigáció). Csak ha a `robot_config.json` `bridge.publish_tf` értéke `true`; alapból ki van kapcsolva, mert a RAI minden kapcsolata feliratkozik a `/tf`-re, és üzenetenként felébred. |
 
 Az `/arduino_sensors` telemetria-ciklusonként egyetlen JSON objektum a hat sor értékeivel: `{"enc":[…], "cliff":[…], "bump":[…], "dist":[…], "pwr":[…], "stat":[…]}`. A híd a ciklus utolsó sorára (`stat`) küldi ki, így a fogadók ciklusonként egyszer ébrednek.
 
@@ -59,10 +59,11 @@ A [`web_ui/`](../web_ui/) mappában található böngészős felület ([`index.h
 1. **Arc és Beszédszinkron (`ws://<robot_ip>:8765` – [`face_node.py`](../face_node.py)):**
    * A `/cmd_face` topikra érkező érzelmeket (`READY`, `THINKING`, `SUCCESS`, `CONFUSED` stb.) és a `/robot_mouth` beszédjelet továbbítja a böngészőnek, amely valós időben animálja a robot szemeit és száját.
    * Elküldi a robot aktuális állapotát (4. fejezet) és a felhasználó átírt kérdését, amely a kijelző alján jelenik meg.
-   * Fogadja az Ébredj gomb megnyomását.
+   * Fogadja az Ébredj gomb és a műszerfal ALTATÁS/ÉBRESZTÉS gombjának megnyomását.
+   * Nyitott műszerfalnál a böngésző 2 másodpercenként lekéri a CPU-terhelést, a SoC hőmérsékletét és a ventilátor PWM-értékét (`/proc/stat`, `thermal_zone0`, `cooling_fan`); a `face_node` csak a kérdező böngészőnek válaszol. Zárt műszerfalnál nincs lekérdezés. Az értékek a műszerfal fölötti sorban jelennek meg.
 2. **Hardveres Műszerfal és Távirányítás (`ws://<robot_ip>:9090` – `rosbridge_websocket`):**
    * Feliratkozik az `/arduino_sensors` és `/battery_state` topikokra a szenzorok, a kerékjeladók és az akkumulátor állapotjelző csík kijelzéséhez.
-   * Mozgásparancsokat publikál a `/cmd_vel_manual` topikra a virtuális joystick használatakor (mozgatás közben legfeljebb 50 ms-onként, változatlan állásban 200 ms-onként), színt a `/led_left_manual`, `/led_right_manual` topikokra a csúszkákkal és a `/led_manual` topikra a színgombokkal, és Motor Assist módot a `/motor_assist` topikra. A kézi parancsok 5 másodpercre elsőbbséget kapnak az automatikus mozgással és színezéssel szemben (5.3). Az **E-STOP** gomb azonnal az `/estop` topikra küld; aktív állapotban pirosan világít, és újabb megnyomásra feloldja a tiltást. A **KIKAPCSOLÁS** gomb megerősítés után a `/system_shutdown` topikra küld (6. fejezet).
+   * Mozgásparancsokat publikál a `/cmd_vel_manual` topikra a virtuális joystick használatakor (mozgatás közben legfeljebb 50 ms-onként, változatlan állásban 200 ms-onként), színt a `/led_left_manual`, `/led_right_manual` topikokra a csúszkákkal és a `/led_manual` topikra a színgombokkal, és Motor Assist módot a `/motor_assist` topikra. A kézi parancsok 5 másodpercre elsőbbséget kapnak az automatikus mozgással és színezéssel szemben (5.3). Az **E-STOP** gomb (a középső oszlop alján) azonnal az `/estop` topikra küld; aktív állapotban pirosan világít, és újabb megnyomásra feloldja a tiltást. Az **ALTATÁS** gomb a `face_node`-on keresztül elaltatja a robotot; alvás közben a felirata **ÉBRESZTÉS**, és az Ébredj gombbal egyezik. A felirat a robot állapotát követi, akkor is, ha az AI altatta el. A **KIKAPCSOLÁS** gomb megerősítés után a `/system_shutdown` topikra küld (6. fejezet).
 
 ---
 
@@ -83,7 +84,7 @@ A robot éppen aktuális állapota az arc fölött felirattal jelenik meg. Az á
 | `SLEEPING` | Alszom | a felhasználó kérésére a Gemini meghívja a `go_to_sleep` eszközt | `/robot_state` = `SLEEPING` (agent) |
 | `SHUTDOWN` | Leállok | leállítás a gombbal, a webes felületről vagy a `shutdown_robot` eszközzel (6. fejezet); utána más állapot nem jelenik meg | `/robot_state` = `SHUTDOWN` (arduino_bridge) |
 
-A `/voice_commands` jeleit a RAI beszédfelismerő ügynöke küldi. Az `/robot_state` (`std_msgs/msg/String`) a kifejezett állapotjelek topikja: az asr_node és az agent az `ERROR`, az agent a `SLEEPING` jelet küldi, a `face_node` pedig az `AWAKE` jelet, amikor valaki megnyomja a kijelzőn az Ébredj gombot.
+A `/voice_commands` jeleit a RAI beszédfelismerő ügynöke küldi. Az `/robot_state` (`std_msgs/msg/String`) a kifejezett állapotjelek topikja: az asr_node és az agent az `ERROR`, az agent a `SLEEPING` jelet küldi, a `face_node` pedig az `AWAKE` jelet, amikor valaki megnyomja a kijelzőn az Ébredj gombot, és a `SLEEPING` jelet a műszerfal ALTATÁS gombjára.
 
 A robot váltott beszéddel működik: amíg a kérdésen dolgozik és válaszol, nem figyel. Az [`asr_node.py`](../asr_node.py) a mikrofont (a hangérzékelést) akkor némítja, ha az alábbiak közül legalább egy igaz:
 

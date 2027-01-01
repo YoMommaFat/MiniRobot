@@ -7,6 +7,7 @@ from std_msgs.msg import Bool, ColorRGBA, Empty, String, UInt8
 from tf2_ros import TransformBroadcaster
 import serial
 import json
+import os
 import subprocess
 import threading
 import time
@@ -50,7 +51,8 @@ class ArduinoBridge(Node):
         self.manual_at = -self.MANUAL_HOLD
         self.create_subscription(Twist, '/cmd_vel_manual', lambda msg: self.cmd_vel_callback(msg, manual=True), 10)
         self.odom_pub = self.create_publisher(Odometry, '/odom', 10)
-        self.tf_broadcaster = TransformBroadcaster(self)  # odom -> base_link, the same pose as /odom
+        # odom -> base_link TF, the same pose as /odom; off by default (robot_config.json bridge.publish_tf)
+        self.tf_broadcaster = TransformBroadcaster(self) if self.load_publish_tf() else None
         self.battery_pub = self.create_publisher(BatteryState, '/battery_state', 10)
         self.sensor_pub = self.create_publisher(String, '/arduino_sensors', 10)
         self.sensors = {}  # telemetry of the current cycle, published at its last line (stat)
@@ -96,6 +98,15 @@ class ArduinoBridge(Node):
         if self.ser:
             self.read_thread = threading.Thread(target=self.serial_read_loop, daemon=True)
             self.read_thread.start()
+
+    def load_publish_tf(self):
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "robot_config.json")
+        try:
+            with open(path, encoding="utf-8") as f:
+                return bool(json.load(f).get("bridge", {}).get("publish_tf", False))
+        except (OSError, ValueError) as e:
+            self.get_logger().warn(f"robot_config.json not read ({e}): no TF")
+            return False
 
     def manual_gate(self, manual):
         """True if the command may pass: manual always, automatic only outside the manual hold."""
@@ -267,6 +278,8 @@ class ArduinoBridge(Node):
         msg.twist.twist.angular.z = dth / dt
         self.odom_pub.publish(msg)
 
+        if self.tf_broadcaster is None:
+            return
         tf = TransformStamped()
         tf.header.stamp = stamp
         tf.header.frame_id = 'odom'

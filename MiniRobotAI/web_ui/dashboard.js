@@ -34,7 +34,33 @@ function toggleDebug() {
     if (debugActive && emotionsActive) toggleEmotions();
     document.body.classList.toggle('debug-active', debugActive);
     if (debugActive) initRosBridge();
+    clearInterval(statsTimer);  // the stats are requested only while the console is open
+    if (debugActive) {
+        requestStats();
+        statsTimer = setInterval(requestStats, STATS_MS);
+    }
     followVisor();
+}
+
+// --- ALTATÁS / ÉBRESZTÉS (face_node WebSocket) ---
+
+function toggleSleep() {
+    if (!faceSocket || faceSocket.readyState !== WebSocket.OPEN) return;
+    faceSocket.send(JSON.stringify({ type: document.body.classList.contains('sleeping') ? 'wake' : 'sleep' }));
+}
+
+// --- RENDSZERADATOK (face_node WebSocket): CPU, hőmérséklet, ventilátor, csak nyitott konzolnál ---
+
+const STATS_MS = 2000;
+let statsTimer = null;
+
+function requestStats() {
+    if (faceSocket && faceSocket.readyState === WebSocket.OPEN) faceSocket.send(JSON.stringify({ type: 'stats' }));
+}
+
+function showStats(s) {
+    const v = x => (x === null || x === undefined) ? '--' : x;
+    document.getElementById('sys-stats').innerText = `CPU ${v(s.cpu)}%   ${v(s.temp)} °C   FAN ${v(s.fan)}%`;
 }
 
 // --- ROSBRIDGE ---

@@ -5,6 +5,7 @@ a meglévő topikokból rakja össze, mit csinál éppen a robot, és ezt kiírj
 """
 
 import asyncio
+import glob
 import json
 import os
 import threading
@@ -40,6 +41,7 @@ class WebFaceNode(Node):
         self.mic_open = None
         self.ws_clients = set()
         self.loop = None
+        self.cpu_prev = (0, 0)  # /proc/stat idle and total jiffies at the previous stats request
 
         self.create_subscription(String, "/cmd_face", self.on_emotion, 10)
         self.create_subscription(Bool, "/robot_mouth", self.on_mouth, 10)
@@ -125,6 +127,11 @@ class WebFaceNode(Node):
         msg.data = "AWAKE"
         self.state_pub.publish(msg)
 
+    def go_to_sleep(self):
+        msg = String()
+        msg.data = "SLEEPING"
+        self.state_pub.publish(msg)
+
     def on_emotion(self, msg: String):
         self.get_logger().info(f"Emotion command received: {msg.data}")
         self.broadcast({"type": "emotion", "value": msg.data})
@@ -148,13 +155,34 @@ class WebFaceNode(Node):
         try:
             await websocket.send(json.dumps({"type": "state", "value": self.state}))
             async for message in websocket:
-                if json.loads(message).get("type") == "wake":  # az Ébredj gomb
+                kind = json.loads(message).get("type")
+                if kind == "wake":  # az Ébredj gomb, a konzol ÉBRESZTÉS gombja
                     self.wake_up()
+                elif kind == "sleep":  # a konzol ALTATÁS gombja
+                    self.go_to_sleep()
+                elif kind == "stats":  # open console: CPU, temperature, fan; answered to this browser only
+                    await websocket.send(json.dumps({"type": "stats", **self.read_stats()}))
         except Exception:
             pass
         finally:
             self.ws_clients.discard(websocket)
             self.get_logger().info("Browser display disconnected from server.")
+
+    def read_stats(self) -> dict:
+        """CPU load since the previous request (%), SoC temperature (°C), fan PWM (%)."""
+        with open("/proc/stat") as f:
+            t = [int(x) for x in f.readline().split()[1:9]]
+        idle, total = t[3] + t[4], sum(t)
+        d_idle, d_total = idle - self.cpu_prev[0], total - self.cpu_prev[1]
+        self.cpu_prev = (idle, total)
+        cpu = round(100 * (d_total - d_idle) / d_total) if d_total > 0 else None
+        with open("/sys/class/thermal/thermal_zone0/temp") as f:
+            temp = round(int(f.read()) / 1000)
+        fan = None
+        for path in glob.glob("/sys/devices/platform/cooling_fan/hwmon/hwmon*/pwm1"):
+            with open(path) as f:
+                fan = round(int(f.read()) * 100 / 255)
+        return {"cpu": cpu, "temp": temp, "fan": fan}
 
     async def run_ws(self):
         self.loop = asyncio.get_running_loop()
