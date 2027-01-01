@@ -54,10 +54,10 @@ tmux send-keys -t $SESSION:1.0 "source /opt/ros/jazzy/setup.bash && ros2 launch 
 tmux send-keys -t $SESSION:1.1 "source /opt/ros/jazzy/setup.bash && cd ~/minirobot && python3 behavior_node.py" C-m
 # Jobb fent: arduino_bridge.py (Hardver kommunikáció)
 tmux send-keys -t $SESSION:1.2 "source /opt/ros/jazzy/setup.bash && cd ~/minirobot && python3 minirobot_bringup/minirobot_bringup/arduino_bridge.py" C-m
-# Jobb lent: Webes Kijelző (Chromium), ideiglenesen itt
+# Jobb lent: webszerver a web_ui-nak (8080-as port, más gépről is: http://<robot_ip>:8080) és a Webes Kijelző (Chromium)
 # Várunk 2 másodpercet, hogy a face_node biztosan elinduljon a 8765-ös porton.
 # Az arc teljes képernyőn (kiosk) jelenik meg; külön profil, hogy egy már futó Chromium ne nyelje el a kapcsolókat.
-tmux send-keys -t $SESSION:1.3 "sleep 2 && chromium-browser --user-data-dir=$HOME/snap/chromium/common/minirobot-face --kiosk --app=file:///home/robot/minirobot/web_ui/index.html" C-m
+tmux send-keys -t $SESSION:1.3 "cd ~/minirobot/web_ui && python3 -m http.server 8080 & sleep 2 && chromium-browser --user-data-dir=$HOME/snap/chromium/common/minirobot-face --kiosk --app=http://localhost:8080/" C-m
 
 # Visszaváltunk az első (0.) ablakra, ahol a 4 log panel van
 tmux select-window -t $SESSION:0

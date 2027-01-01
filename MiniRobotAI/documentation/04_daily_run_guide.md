@@ -101,13 +101,15 @@ cd ~/minirobot
 *(Ha bele akarsz nézni a futó háttérfolyamatokba, használd a `tmux attach -t minirobot` parancsot).*
 
 **Navigáció a `tmux` fülek (ablakok) között:**
-A szkript 2 fület hoz létre: `0`: AI (Agy, Száj, Fül, Arc), `1`: ROS_Bridge (ROS Híd, Testbeszéd, Arduino Híd és a Chromium). Váltani köztük a **`Ctrl+b`** (egyszerre lenyomva, majd elengedve), utána pedig a **`0`** vagy **`1`** gomb megnyomásával tudsz.
+A szkript 2 fület hoz létre: `0`: AI (Agy, Száj, Fül, Arc), `1`: ROS_Bridge (ROS Híd, Testbeszéd, Arduino Híd, valamint a webszerver és a Chromium). Váltani köztük a **`Ctrl+b`** (egyszerre lenyomva, majd elengedve), utána pedig a **`0`** vagy **`1`** gomb megnyomásával tudsz.
 
 ### A Kijelző (Arc) Megjelenítése Teljes Képernyőn
-Mivel az arc már webalapú, a Chromium böngészővel kell megnyitni kiosk (teljes képernyős, keret nélküli) módban. Futtasd egy új terminálban vagy parancsikonból:
+Az arc webalapú: a `web_ui` mappát egy egyszerű webszerver szolgálja ki a 8080-as porton, a Chromium pedig kiosk (teljes képernyős, keret nélküli) módban nyitja meg. A `start_tmux.sh` mindkettőt elindítja; kézzel egy új terminálban vagy parancsikonból:
 ```bash
-chromium-browser --user-data-dir=$HOME/snap/chromium/common/minirobot-face --kiosk --app=file:///home/robot/minirobot/web_ui/index.html
+cd ~/minirobot/web_ui && python3 -m http.server 8080 &
+chromium-browser --user-data-dir=$HOME/snap/chromium/common/minirobot-face --kiosk --app=http://localhost:8080/
 ```
+Más gépről (például Windowsról) a böngészőben a `http://<robot_ip>:8080` címen érhető el az arc és a műszerfal. Így a kép a távoli gépen készül, a Pi-nek csak az adatokat kell küldenie, ami RDP-hez képest sokkal kevésbé terheli.
 *(Kilépés a teljes képernyős Chromiumból: `Alt + F4`).*
 
 ### Rendszer Kikapcsolása (`tmux kill`)
