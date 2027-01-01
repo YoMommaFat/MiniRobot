@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=MiniRobot
+Comment=Starts the MiniRobot software at login: tmux session, web server, kiosk face
+Exec=gnome-terminal -- bash -c "sleep 5; bash ~/minirobot/start_tmux.sh"
+X-GNOME-Autostart-enabled=true

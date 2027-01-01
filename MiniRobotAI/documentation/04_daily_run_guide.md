@@ -100,6 +100,13 @@ cd ~/minirobot
 ```
 *(Ha bele akarsz nézni a futó háttérfolyamatokba, használd a `tmux attach -t minirobot` parancsot).*
 
+**Automatikus indítás bekapcsoláskor:** a [`autostart/minirobot.desktop`](../autostart/minirobot.desktop) bejelentkezéskor egy terminálablakban elindítja a `start_tmux.sh`-t (5 másodperc várakozás után, hogy a hangrendszer és a hálózat elinduljon). Egyszer kell bekapcsolni, egy hivatkozással az asztal automatikus indítási mappájába:
+```bash
+mkdir -p ~/.config/autostart
+ln -s ~/minirobot/autostart/minirobot.desktop ~/.config/autostart/
+```
+Kikapcsolás: `rm ~/.config/autostart/minirobot.desktop`. A Pi-n automatikus bejelentkezés kell (Settings → Users → Automatic Login).
+
 **Navigáció a `tmux` fülek (ablakok) között:**
 A szkript 2 fület hoz létre: `0`: AI (Agy, Száj, Fül, Arc), `1`: ROS_Bridge (ROS Híd, Testbeszéd, Arduino Híd, valamint a webszerver és a Chromium). Váltani köztük a **`Ctrl+b`** (egyszerre lenyomva, majd elengedve), utána pedig a **`0`** vagy **`1`** gomb megnyomásával tudsz.
 
