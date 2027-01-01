@@ -50,6 +50,7 @@ class WebFaceNode(Node):
         self.create_subscription(String, "/robot_state", self.on_robot_state, 10)
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(Bool, "/mic_open", self.on_mic_open, latched)
+        self.face_pub = self.create_publisher(String, "/cmd_face", 10)  # emotion panel with MOVE on
         self.state_pub = self.create_publisher(String, "/robot_state", 10)  # ébresztés a kijelző gombjáról
         self.boot_timer = self.create_timer(1.0, self.check_ready)
 
@@ -155,11 +156,16 @@ class WebFaceNode(Node):
         try:
             await websocket.send(json.dumps({"type": "state", "value": self.state}))
             async for message in websocket:
-                kind = json.loads(message).get("type")
+                data = json.loads(message)
+                kind = data.get("type")
                 if kind == "wake":  # az Ébredj gomb, a konzol ÉBRESZTÉS gombja
                     self.wake_up()
                 elif kind == "sleep":  # a konzol ALTATÁS gombja
                     self.go_to_sleep()
+                elif kind == "emotion" and isinstance(data.get("value"), str):  # emotion panel, MOVE on: like the agent
+                    msg = String()
+                    msg.data = data["value"]
+                    self.face_pub.publish(msg)
                 elif kind == "stats":  # open console: CPU, temperature, fan; answered to this browser only
                     await websocket.send(json.dumps({"type": "stats", **self.read_stats()}))
         except Exception:

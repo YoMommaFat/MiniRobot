@@ -315,6 +315,7 @@ button {
     font-family: inherit;
 }
 button:hover { background: #444; }
+.controls button.on { font-weight: bold; } /* TALK, MOVE switched on */
 
 /* --- GOMBOK --- */
 #debug-toggle, #emotion-toggle {

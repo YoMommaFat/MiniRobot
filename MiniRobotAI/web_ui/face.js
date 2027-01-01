@@ -147,6 +147,26 @@ function showUserText(text) {
 // --- ÉBRESZTÉS (az Ébredj gomb a face_node-nak szól) ---
 let faceSocket = null;
 
+// --- ÉRZELEM TESZT PANEL: TALK mozgatja a szájat, MOVE bekapcsolva a gombok a robotot is mozgatják ---
+
+let moveOn = false;  // off after every reload: the robot never moves by accident
+
+function pickEmotion(name) {
+    if (moveOn && faceSocket && faceSocket.readyState === WebSocket.OPEN) {
+        faceSocket.send(JSON.stringify({ type: 'emotion', value: name }));  // face_node -> /cmd_face: gesture, LEDs, and the face comes back
+    } else {
+        setEmotion(name);
+    }
+}
+
+function toggleTalk() {
+    setSpeaking(document.getElementById('talk-btn').classList.toggle('on'));
+}
+
+function toggleMove() {
+    moveOn = document.getElementById('move-btn').classList.toggle('on');
+}
+
 function wakeUp() {
     if (faceSocket && faceSocket.readyState === WebSocket.OPEN) {
         faceSocket.send(JSON.stringify({ type: 'wake' }));

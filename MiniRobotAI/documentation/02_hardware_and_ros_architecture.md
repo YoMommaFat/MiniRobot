@@ -60,6 +60,7 @@ A [`web_ui/`](../web_ui/) mappában található böngészős felület ([`index.h
    * A `/cmd_face` topikra érkező érzelmeket (`READY`, `THINKING`, `SUCCESS`, `CONFUSED` stb.) és a `/robot_mouth` beszédjelet továbbítja a böngészőnek, amely valós időben animálja a robot szemeit és száját.
    * Elküldi a robot aktuális állapotát (4. fejezet) és a felhasználó átírt kérdését, amely a kijelző alján jelenik meg.
    * Fogadja az Ébredj gomb és a műszerfal ALTATÁS/ÉBRESZTÉS gombjának megnyomását.
+   * A 🎭 érzelem-tesztpanel **MOVE** kapcsolójával a panel gombjai a `face_node`-on át a `/cmd_face` topikra küldenek, mintha az ágens küldené: a robot lejátssza a gesztust, a LED-ek és az arc váltanak. Kikapcsolva (újratöltés után mindig) csak az arcot váltják. A **TALK** kapcsoló a száj mozgását kapcsolja be és ki.
    * Nyitott műszerfalnál a böngésző 2 másodpercenként lekéri a CPU-terhelést, a SoC hőmérsékletét és a ventilátor PWM-értékét (`/proc/stat`, `thermal_zone0`, `cooling_fan`); a `face_node` csak a kérdező böngészőnek válaszol. Zárt műszerfalnál nincs lekérdezés. Az értékek a műszerfal fölötti sorban jelennek meg.
 2. **Hardveres Műszerfal és Távirányítás (`ws://<robot_ip>:9090` – `rosbridge_websocket`):**
    * Feliratkozik az `/arduino_sensors` és `/battery_state` topikokra a szenzorok, a kerékjeladók és az akkumulátor állapotjelző csík kijelzéséhez.
