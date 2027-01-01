@@ -23,7 +23,7 @@ A Raspberry Pi-n futó [`arduino_bridge.py`](../minirobot_bringup/minirobot_brin
 
 A `_manual` végű topikokra a webes felület kézi parancsai érkeznek. A kézi vezérlés nyer: az utolsó kézi parancs után 5 másodpercig a híd a `/cmd_vel`, `/led`, `/led_left` és `/led_right` automatikus parancsait (a `behavior_node`-tól) eldobja.
 
-Az Arduino a 64 bájtos soros vevőpufferét 16 ms-onként üríti, a LED-szalag frissítése (`strip.show()`) pedig rövid időre letiltja a megszakításokat. A híd ezért két üzenet között legalább 50 ms-ot vár, és a `/cmd_vel` üzenetek közül mindig csak a legutolsót küldi tovább. Az üzenetek szóközök nélküli JSON-ként mennek.
+Az Arduino a 64 bájtos soros vevőpufferét 16 ms-onként üríti, a LED-szalag frissítése (`strip.show()`) pedig rövid időre letiltja a megszakításokat. A híd ezért két üzenet között legalább 50 ms-ot vár. A `/cmd_vel` forrásai (a `behavior_node` és a webes joystick) eleve legfeljebb 50 ms-onként küldenek, így a híd minden parancsot azonnal továbbít. Az üzenetek szóközök nélküli JSON-ként mennek.
 
 ### Kinematikai Paraméterek (`arduino_bridge.py`)
 * **Keréksugár (`wheel_radius`):** `0.020 m` (20 mm, átmérő: 40 mm)

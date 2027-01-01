@@ -118,7 +118,8 @@ class BehaviorNode(Node):
         self.create_subscription(ColorRGBA, "/led_left_manual", self.on_manual, 10)
         self.create_subscription(ColorRGBA, "/led_right_manual", self.on_manual, 10)
 
-        self.create_timer(LOOP_DT, self.loop)
+        self.loop_timer = self.create_timer(LOOP_DT, self.loop)  # runs only during a motion: run() starts it
+        self.loop_timer.cancel()
         self.get_logger().info("Behavior node started.")
 
     # --- inputs ---
@@ -264,6 +265,7 @@ class BehaviorNode(Node):
         self.ref = ref
         self.is_gesture = gesture
         self.seg_start = time.monotonic()
+        self.loop_timer.reset()
 
     def cancel(self):
         if self.segments:
@@ -272,7 +274,10 @@ class BehaviorNode(Node):
             self.publish_vel(0.0, 0.0)
 
     def loop(self):
-        if not self.segments or self.pose is None:
+        if not self.segments:
+            self.loop_timer.cancel()  # idle: no wake-ups until the next run()
+            return
+        if self.pose is None:
             return
         kind, value, speed = self.segments[0]
         x, y, th = self.pose
