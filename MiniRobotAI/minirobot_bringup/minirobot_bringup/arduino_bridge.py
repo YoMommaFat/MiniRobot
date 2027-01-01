@@ -53,6 +53,7 @@ class ArduinoBridge(Node):
         self.tf_broadcaster = TransformBroadcaster(self)  # odom -> base_link, the same pose as /odom
         self.battery_pub = self.create_publisher(BatteryState, '/battery_state', 10)
         self.sensor_pub = self.create_publisher(String, '/arduino_sensors', 10)
+        self.sensors = {}  # telemetry of the current cycle, published at its last line (stat)
         # RGB LED-ek (a színkomponensek 0..1 között, az alfát nem használjuk)
         self.create_subscription(ColorRGBA, '/led', lambda msg: self.set_led("led", msg), 10)  # both LEDs
         self.create_subscription(ColorRGBA, '/led_left', lambda msg: self.set_led("ledL", msg), 10)
@@ -177,10 +178,13 @@ class ArduinoBridge(Node):
                 elif cmd == "stat" and self.estop_req is not None and len(val) > 2 and bool(val[2]) != self.estop_req:
                     self.send_json({"cmd": "estop", "val": int(self.estop_req)})  # lost or not yet applied
 
-                if cmd in ["bump", "cliff", "dist", "pwr", "enc", "stat"]:
+                if cmd in ("enc", "cliff", "bump", "dist", "pwr", "stat"):
+                    self.sensors[cmd] = val
+                if cmd == "stat":  # last line of a telemetry cycle: one message with all its values
                     msg = String()
-                    msg.data = json.dumps({"type": cmd, "val": val})
+                    msg.data = json.dumps(self.sensors)
                     self.sensor_pub.publish(msg)
+                    self.sensors = {}
             except Exception:
                 pass  # malformed line
 

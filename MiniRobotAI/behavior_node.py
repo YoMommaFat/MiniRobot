@@ -163,8 +163,8 @@ class BehaviorNode(Node):
             data = json.loads(msg.data)
         except (json.JSONDecodeError, TypeError):
             return
-        val = data.get("val") if isinstance(data, dict) else None
-        if data.get("type") != "stat" or not isinstance(val, list) or len(val) < 3:
+        val = data.get("stat") if isinstance(data, dict) else None
+        if not isinstance(val, list) or len(val) < 3:
             return
         estop = bool(val[2])
         if estop != self.estop:

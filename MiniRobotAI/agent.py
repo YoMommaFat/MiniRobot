@@ -202,9 +202,8 @@ class MiniRobotAgent(BaseAgent):
 
     def on_sensors(self, msg: String):
         try:
-            data = json.loads(msg.data)
-            self.body[data["type"]] = data["val"]
-        except (json.JSONDecodeError, KeyError, TypeError):
+            self.body.update(json.loads(msg.data))  # one telemetry cycle: enc, cliff, bump, dist, pwr, stat
+        except (ValueError, TypeError):
             pass
 
     def on_battery(self, msg: BatteryState):

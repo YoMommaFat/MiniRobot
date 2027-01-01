@@ -48,6 +48,8 @@ Az Arduino a 64 bájtos soros vevőpufferét 16 ms-onként üríti, a LED-szalag
 | `"pdn"` | `ms` (a firmware ennyi idő múlva kikapcsolja a tápot) | `/robot_state` = `SHUTDOWN` | `std_msgs/msg/String` | A főkapcsoló gombbal indított leállítás: a híd leállítja a Pi-t (6. fejezet). |
 | `"enc"` | `[encL, encR]` | `/tf` | `tf2_msgs/msg/TFMessage` | Az `odom` → `base_link` transzformáció, ugyanazzal a helyzettel és időbélyeggel, mint az `/odom` (RViz, navigáció). |
 
+Az `/arduino_sensors` telemetria-ciklusonként egyetlen JSON objektum a hat sor értékeivel: `{"enc":[…], "cliff":[…], "bump":[…], "dist":[…], "pwr":[…], "stat":[…]}`. A híd a ciklus utolsó sorára (`stat`) küldi ki, így a fogadók ciklusonként egyszer ébrednek.
+
 ---
 
 ## 3. Webes Kezelőfelület (`web_ui`) Kétcsatornás WebSocket Architektúrája
@@ -109,7 +111,7 @@ A Gemini válaszideje 1–3 másodperc, ezért az ágens nem vezérli közvetlen
 | be | `/odom` | `nav_msgs/msg/Odometry` | A mozdulatok zárt hurkú végrehajtása (elfordulás szöge, megtett út). |
 | be | `/robot_state` | `std_msgs/msg/String` | `SLEEPING` esetén megáll, és az `AWAKE` jelig nem mozog; `SHUTDOWN` esetén megáll, többet nem mozog, és a LED-ek halvány narancsra váltanak. |
 | be | `/cmd_vel_manual`, `/led_manual`, `/led_left_manual`, `/led_right_manual` | mint a kézi parancsoké | A webes felület kézi parancsai: megszakítják a futó mozdulatot (5.3). |
-| be | `/arduino_sensors` | `std_msgs/msg/String` (JSON) | A `stat` üzenet E-STOP jele: aktív állapotban megáll, és a feloldásig nem indít mozgást. |
+| be | `/arduino_sensors` | `std_msgs/msg/String` (JSON) | A `stat` érték E-STOP jele: aktív állapotban megáll, és a feloldásig nem indít mozgást. |
 | ki | `/cmd_vel` | `geometry_msgs/msg/Twist` | Sebességparancs a hídnak; csak mozdulat közben publikál, a végén 0-t küld. |
 | ki | `/led` | `std_msgs/msg/ColorRGBA` | A fedélzeti LED-ek közös színe, az arc színével együtt változik (5.1). |
 | ki | `/led_left`, `/led_right` | `std_msgs/msg/ColorRGBA` | Az AI külön bal és jobb LED-színe (`/cmd_led`). |
