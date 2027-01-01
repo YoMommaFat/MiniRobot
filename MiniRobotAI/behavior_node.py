@@ -101,6 +101,7 @@ class BehaviorNode(Node):
         self.estop = False           # E-STOP reported by the firmware (stat message): no motion
 
         self.cmd_vel_pub = self.create_publisher(Twist, "/cmd_vel", 10)
+        self.led_pub = self.create_publisher(ColorRGBA, "/led", 10)  # both LEDs
         self.led_left_pub = self.create_publisher(ColorRGBA, "/led_left", 10)
         self.led_right_pub = self.create_publisher(ColorRGBA, "/led_right", 10)
 
@@ -113,6 +114,7 @@ class BehaviorNode(Node):
         self.create_subscription(String, "/cmd_led", self.on_led, 10)
         self.create_subscription(Twist, "/cmd_vel_manual", self.on_manual, 10)
         self.create_subscription(String, "/arduino_sensors", self.on_sensors, 10)
+        self.create_subscription(ColorRGBA, "/led_manual", self.on_manual, 10)
         self.create_subscription(ColorRGBA, "/led_left_manual", self.on_manual, 10)
         self.create_subscription(ColorRGBA, "/led_right_manual", self.on_manual, 10)
 
@@ -318,17 +320,24 @@ class BehaviorNode(Node):
         rgb = COLORS[self.led_state]
         if self.sleeping:
             rgb = tuple(c * SLEEP_DIM for c in rgb)
-        self.send_led(rgb, rgb)
+        if (rgb, rgb) == self.led_sent:
+            return
+        self.led_sent = (rgb, rgb)
+        self.publish_color(self.led_pub, rgb)
 
     def send_led(self, left: tuple, right: tuple):
         if (left, right) == self.led_sent:
             return
         self.led_sent = (left, right)
-        for pub, rgb in ((self.led_left_pub, left), (self.led_right_pub, right)):
-            msg = ColorRGBA()
-            msg.r, msg.g, msg.b = rgb
-            msg.a = 1.0
-            pub.publish(msg)
+        self.publish_color(self.led_left_pub, left)
+        self.publish_color(self.led_right_pub, right)
+
+    @staticmethod
+    def publish_color(pub, rgb: tuple):
+        msg = ColorRGBA()
+        msg.r, msg.g, msg.b = rgb
+        msg.a = 1.0
+        pub.publish(msg)
 
 
 def main(args=None):

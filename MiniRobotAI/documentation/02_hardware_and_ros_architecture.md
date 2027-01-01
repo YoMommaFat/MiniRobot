@@ -15,12 +15,13 @@ A Raspberry Pi-n futó [`arduino_bridge.py`](../minirobot_bringup/minirobot_brin
 | ROS 2 Topik | Üzenettípus | Transzformáció | JSON Parancs |
 | :--- | :--- | :--- | :--- |
 | `/cmd_vel`, `/cmd_vel_manual` | `geometry_msgs/msg/Twist` | Differenciálhajtás kinematikai modellje alapján a lineáris (`linear.x`) és szögsebességből (`angular.z`) bal/jobb kerék sebességének számítása mm/s-ban, ±250 mm/s-ra korlátozva (a sebességet az Arduino szabályozza az enkóderek alapján). Az utolsó parancsot 200 ms-onként újraküldi; ha 500 ms-ig nem jön `/cmd_vel`, 0-t küld. | `{"cmd":"mot", "val":[L, R]}` |
+| `/led`, `/led_manual` | `std_msgs/msg/ColorRGBA` | Mindkét LED egy színre, egy üzenettel. A színkomponensek 0–1 között; az alfát nem használja. | `{"cmd":"led", "val":C}` |
 | `/led_left`, `/led_right`, `/led_left_manual`, `/led_right_manual` | `std_msgs/msg/ColorRGBA` | A 0–1 közötti színkomponensekből 24 bites `0xRRGGBB` szín; az alfát nem használja. | `{"cmd":"ledL", "val":C}`, `{"cmd":"ledR", "val":C}` |
 | `/motor_assist` | `std_msgs/msg/UInt8` | Motor Assist mód: 0 = OFF, 1 = BUMP, 2 = CLIFF, 3 = ALL. | `{"cmd":"assist", "val":M}` |
 | `/system_shutdown` | `std_msgs/msg/Empty` | Leállítás a Pi felől (AI eszköz, webes gomb), lásd a 6. fejezetet. | `{"cmd":"pdn", "val":30000}` |
 | `/estop` | `std_msgs/msg/Bool` | E-STOP a webes felületről: `true` = aktív, `false` = feloldás. A firmware a feloldásig tiltja a motorokat; amíg a `stat` mást jelez, a híd újraküldi. | `{"cmd":"estop", "val":1}` |
 
-A `_manual` végű topikokra a webes felület kézi parancsai érkeznek. A kézi vezérlés nyer: az utolsó kézi parancs után 5 másodpercig a híd a `/cmd_vel`, `/led_left` és `/led_right` automatikus parancsait (a `behavior_node`-tól) eldobja.
+A `_manual` végű topikokra a webes felület kézi parancsai érkeznek. A kézi vezérlés nyer: az utolsó kézi parancs után 5 másodpercig a híd a `/cmd_vel`, `/led`, `/led_left` és `/led_right` automatikus parancsait (a `behavior_node`-tól) eldobja.
 
 Az Arduino a 64 bájtos soros vevőpufferét 16 ms-onként üríti, a LED-szalag frissítése (`strip.show()`) pedig rövid időre letiltja a megszakításokat. A híd ezért két üzenet között legalább 50 ms-ot vár, és a `/cmd_vel` üzenetek közül mindig csak a legutolsót küldi tovább. Az üzenetek szóközök nélküli JSON-ként mennek.
 
@@ -59,7 +60,7 @@ A [`web_ui/`](../web_ui/) mappában található böngészős felület ([`index.h
    * Fogadja az Ébredj gomb megnyomását.
 2. **Hardveres Műszerfal és Távirányítás (`ws://<robot_ip>:9090` – `rosbridge_websocket`):**
    * Feliratkozik az `/arduino_sensors` és `/battery_state` topikokra a szenzorok, a kerékjeladók és az akkumulátor állapotjelző csík kijelzéséhez.
-   * Mozgásparancsokat publikál a `/cmd_vel_manual` topikra a virtuális joystick használatakor (mozgatás közben legfeljebb 50 ms-onként, változatlan állásban 200 ms-onként), színt a `/led_left_manual`, `/led_right_manual` topikokra a LED-vezérlőkkel, és Motor Assist módot a `/motor_assist` topikra. A kézi parancsok 5 másodpercre elsőbbséget kapnak az automatikus mozgással és színezéssel szemben (5.3). Az **E-STOP** gomb azonnal az `/estop` topikra küld; aktív állapotban pirosan világít, és újabb megnyomásra, megerősítés után oldja fel a tiltást. A **KIKAPCSOLÁS** gomb megerősítés után a `/system_shutdown` topikra küld (6. fejezet).
+   * Mozgásparancsokat publikál a `/cmd_vel_manual` topikra a virtuális joystick használatakor (mozgatás közben legfeljebb 50 ms-onként, változatlan állásban 200 ms-onként), színt a `/led_left_manual`, `/led_right_manual` topikokra a csúszkákkal és a `/led_manual` topikra a színgombokkal, és Motor Assist módot a `/motor_assist` topikra. A kézi parancsok 5 másodpercre elsőbbséget kapnak az automatikus mozgással és színezéssel szemben (5.3). Az **E-STOP** gomb azonnal az `/estop` topikra küld; aktív állapotban pirosan világít, és újabb megnyomásra feloldja a tiltást. A **KIKAPCSOLÁS** gomb megerősítés után a `/system_shutdown` topikra küld (6. fejezet).
 
 ---
 
@@ -107,10 +108,11 @@ A Gemini válaszideje 1–3 másodperc, ezért az ágens nem vezérli közvetlen
 | be | `/cmd_led` | `std_msgs/msg/String` (JSON) | Az ágens LED-parancsai: kézi szín, például `{"left":"red","right":"red"}`, vagy vissza automatára: `{"auto":true}`. |
 | be | `/odom` | `nav_msgs/msg/Odometry` | A mozdulatok zárt hurkú végrehajtása (elfordulás szöge, megtett út). |
 | be | `/robot_state` | `std_msgs/msg/String` | `SLEEPING` esetén megáll, és az `AWAKE` jelig nem mozog; `SHUTDOWN` esetén megáll, többet nem mozog, és a LED-ek halvány narancsra váltanak. |
-| be | `/cmd_vel_manual`, `/led_left_manual`, `/led_right_manual` | mint a kézi parancsoké | A webes felület kézi parancsai: megszakítják a futó mozdulatot (5.3). |
+| be | `/cmd_vel_manual`, `/led_manual`, `/led_left_manual`, `/led_right_manual` | mint a kézi parancsoké | A webes felület kézi parancsai: megszakítják a futó mozdulatot (5.3). |
 | be | `/arduino_sensors` | `std_msgs/msg/String` (JSON) | A `stat` üzenet E-STOP jele: aktív állapotban megáll, és a feloldásig nem indít mozgást. |
 | ki | `/cmd_vel` | `geometry_msgs/msg/Twist` | Sebességparancs a hídnak; csak mozdulat közben publikál, a végén 0-t küld. |
-| ki | `/led_left`, `/led_right` | `std_msgs/msg/ColorRGBA` | A fedélzeti LED-ek színe az arc színével együtt változik (5.1). |
+| ki | `/led` | `std_msgs/msg/ColorRGBA` | A fedélzeti LED-ek közös színe, az arc színével együtt változik (5.1). |
+| ki | `/led_left`, `/led_right` | `std_msgs/msg/ColorRGBA` | Az AI külön bal és jobb LED-színe (`/cmd_led`). |
 
 ### 5.1 Mikromozdulatok és LED-színek az állapotkódokhoz
 
@@ -154,7 +156,7 @@ Az eszközök a `go_to_sleep`-hez hasonló LangChain-eszközök (`@tool`) az [`a
 * Az ágens eszközei (`turn`, `move`, `stop`) után ott lesz az új alaphelyzet, ahol a mozdulat véget ért.
 * A sebesség korlátozott: egyenesen legfeljebb 100 mm/s, forgásban legfeljebb 90°/s.
 * Alvás közben nincs mozgás.
-* A kézi vezérlés nyer. A webes joystick a `/cmd_vel_manual`, a LED-vezérlő a `/led_left_manual`, `/led_right_manual` topikra küld. A híd ezekre is feliratkozik, és ha az utolsó kézi parancs óta 5 másodpercnél kevesebb telt el, csak a kézi parancsot követi. A `behavior_node` kézi parancsra megszakítja a futó mozdulatot, és 5 másodpercig nem mozgat és nem színez.
+* A kézi vezérlés nyer. A webes joystick a `/cmd_vel_manual`, a LED-vezérlő a `/led_manual`, `/led_left_manual`, `/led_right_manual` topikra küld. A híd ezekre is feliratkozik, és ha az utolsó kézi parancs óta 5 másodpercnél kevesebb telt el, csak a kézi parancsot követi. A `behavior_node` kézi parancsra megszakítja a futó mozdulatot, és 5 másodpercig nem mozgat és nem színez.
 
 ### 5.4 Állapotsor az ágensnek
 

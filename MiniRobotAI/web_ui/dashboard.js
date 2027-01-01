@@ -204,10 +204,10 @@ function sendTwist(linear, angular) {
 const LED_INTERVAL_MS = 100;
 const ledState = { left: { last: 0, timer: null }, right: { last: 0, timer: null } };
 
-function sendLed(side, hex) {
+function sendLed(topic, hex) {
     if (!rosConnected()) return;
     const n = parseInt(hex.slice(1), 16);
-    rosTopic('/led_' + side + '_manual', 'std_msgs/ColorRGBA').publish(new ROSLIB.Message({
+    rosTopic(topic, 'std_msgs/ColorRGBA').publish(new ROSLIB.Message({
         r: ((n >> 16) & 255) / 255, g: ((n >> 8) & 255) / 255, b: (n & 255) / 255, a: 1.0
     }));
 }
@@ -218,9 +218,9 @@ function ledPicked(side, hex) {
     const wait = st.last + LED_INTERVAL_MS - Date.now();
     if (wait <= 0) {
         st.last = Date.now();
-        sendLed(side, hex);
+        sendLed('/led_' + side + '_manual', hex);
     } else {
-        st.timer = setTimeout(() => { st.last = Date.now(); sendLed(side, hex); }, wait);  // az utolsó szín mindig kimegy
+        st.timer = setTimeout(() => { st.last = Date.now(); sendLed('/led_' + side + '_manual', hex); }, wait);  // az utolsó szín mindig kimegy
     }
 }
 
@@ -234,8 +234,7 @@ function hueToHex(h) {
 }
 
 function ledPreset(hex) {
-    sendLed('left', hex);
-    sendLed('right', hex);
+    sendLed('/led_manual', hex);  // both LEDs in one message
 }
 
 // --- MOTOR ASSIST (0 = OFF, 1 = BUMP, 2 = CLIFF, 3 = ALL); az aktív gombot a firmware stat üzenete jelöli ---
@@ -259,7 +258,6 @@ let estopActive = false;
 
 function sendPanic() {
     if (!rosConnected()) return;
-    if (estopActive && !confirm("Feloldod a vészleállítást?")) return;  // stopping needs no confirmation
     rosTopic('/estop', 'std_msgs/Bool').publish(new ROSLIB.Message({ data: !estopActive }));
 }
 

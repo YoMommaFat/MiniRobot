@@ -12,7 +12,7 @@
 #define PAUSE_MOTOR 16          // 1 tick: ramp and speed control period
 #define PAUSE_TELEMETRY 96      // 6 ticks, ~10 Hz
 #define PAUSE_BLINK 496         // 31 ticks
-#define PAUSE_POWER 192         // 12 ticks; 12 steps = 2.3 s button hold to power off
+#define PAUSE_POWER 96          // 6 ticks; the button countdown steps every second period: 12 steps = 2.3 s hold to power off
 #define SHUTDOWN_MS 30000       // button shutdown: the Pi gets this long to shut down before power off (measured: 12 s or more incl. the bridge delay)
 #define LED2_FLASH 3            // LED2 flash length in ticks (48 ms)
 #define MOT_MAX_MMS 250         // wheel speed command limit, mm/s (headroom below MOTOR_FREE_MMS for the controller)
@@ -120,7 +120,7 @@ void setup() {
   xTaskCreate(TaskMotor,  "motor",  512, NULL, 3, NULL);      // 62.5 Hz: Motor Assist, ramp, wheel speed control, PWM output
   xTaskCreate(TaskReceive,"receive",512, NULL, 3, NULL);      // 62.5 Hz: receives the JSON commands
   xTaskCreate(TaskTelemetry,"telemetry",512, NULL, 2, NULL);  // 10.4 Hz: sends all telemetry (the only writer of PI_SERIAL)
-  xTaskCreate(TaskPower,  "power",  512, NULL, 1, NULL);      // 5.2 Hz: ring startup effect, power button, shutdown, power off
+  xTaskCreate(TaskPower,  "power",  512, NULL, 1, NULL);      // 10.4 Hz: ring startup effect, power button, shutdown, power off
   xTaskCreate(TaskBlink,  "blink",  192, NULL, 1, NULL);      // 2 Hz: toggles LED1, so it blinks at 1 Hz (debug)
   vTaskStartScheduler(); // from here on the RTOS is in charge
 }
@@ -142,6 +142,7 @@ void TaskReceive(void *pvParameters) { // TASK: receives the JSON commands
   while (!startupDone) { pause(PAUSE_RCV); } // the LED updates of the startup effect corrupt the incoming bytes
   char last = '\n';
   while (PI_SERIAL.available()) { last = PI_SERIAL.read(); } // drop what arrived meanwhile
+  while (Serial.available()) { Serial.read(); } // drop the esp-link boot noise: a stray 'o' or 'c' would start a tuning test
   while (last != '\n') { // the flush cut a line: drop its rest, it arrives within a few ms
     if (PI_SERIAL.available()) { last = PI_SERIAL.read(); } else { pause(PAUSE_RCV); }
   }
@@ -181,6 +182,11 @@ void TaskReceive(void *pvParameters) { // TASK: receives the JSON commands
           speedL = constrain(speedL, -MOT_MAX_MMS, MOT_MAX_MMS); // wheel speeds in mm/s
           speedR = constrain(speedR, -MOT_MAX_MMS, MOT_MAX_MMS);
           setMotorCmd(speedL, speedR);
+        }
+        else if (command == "led") { // both LEDs, one update
+          color = doc["val"].as<long>();
+          Serial.print("val = "); Serial.println(color);
+          strip.setPixelColor(LED_LEFT, color); strip.setPixelColor(LED_RIGHT, color); strip.show();
         }
         else if (command == "ledL") {
           color = doc["val"].as<long>();
@@ -407,6 +413,7 @@ void beginShutdown(unsigned long ms) { // TaskPower: motors asleep, power off af
 void TaskPower(void *pvParameters) { // TASK: ring startup effect, power button countdown, shutdown, power off
   (void) pvParameters;
   int countdown = 0;
+  bool btnStep = true;         // the button countdown steps only every second period
   byte spin = 0;               // ring LED lit during the shutdown animation
   bool ringEstop = false;      // the ring shows the E-STOP (red); redrawn only on change
   unsigned long offAt = 0;     // millis() of the power off
@@ -441,20 +448,24 @@ void TaskPower(void *pvParameters) { // TASK: ring startup effect, power button 
         while(1); // wait for the power to drop (stays here if JP1 is fitted)
       }
     }
-    else if (digitalRead(PAR_BTN)) { // button held: one more red ring LED per step
-      strip.setPixelColor(LED_RING_FIRST + countdown, 255, 0, 0);
-      strip.show();
-      countdown++;
-      if (countdown >= LED_RING) { // held to the end: the Pi is told to shut down
-        offAt = millis() + SHUTDOWN_MS;
-        pdnNotify = true;
-        beginShutdown(SHUTDOWN_MS);
+    else if (digitalRead(PAR_BTN)) { // button held: one more red ring LED every second period
+      if (btnStep) {
+        strip.setPixelColor(LED_RING_FIRST + countdown, 255, 0, 0);
+        strip.show();
+        countdown++;
+        if (countdown >= LED_RING) { // held to the end: the Pi is told to shut down
+          offAt = millis() + SHUTDOWN_MS;
+          pdnNotify = true;
+          beginShutdown(SHUTDOWN_MS);
+        }
       }
+      btnStep = !btnStep;
     }
     else if (countdown != 0) { // button released before the end: cancel
       for(int i = 0; i < LED_RING; i++) { strip.setPixelColor(LED_RING_FIRST + i, 0, 0, 0); }
       strip.show();
       countdown = 0;
+      btnStep = true; // the next press lights its first LED at once
       ringEstop = false; // the ring was cleared: an active E-STOP is drawn again below
     }
     if (!shutDown && (countdown == 0) && (estop != ringEstop)) { // E-STOP: whole ring red, dark when released

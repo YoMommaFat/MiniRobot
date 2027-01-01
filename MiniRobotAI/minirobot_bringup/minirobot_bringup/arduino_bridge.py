@@ -54,8 +54,10 @@ class ArduinoBridge(Node):
         self.battery_pub = self.create_publisher(BatteryState, '/battery_state', 10)
         self.sensor_pub = self.create_publisher(String, '/arduino_sensors', 10)
         # RGB LED-ek (a színkomponensek 0..1 között, az alfát nem használjuk)
+        self.create_subscription(ColorRGBA, '/led', lambda msg: self.set_led("led", msg), 10)  # both LEDs
         self.create_subscription(ColorRGBA, '/led_left', lambda msg: self.set_led("ledL", msg), 10)
         self.create_subscription(ColorRGBA, '/led_right', lambda msg: self.set_led("ledR", msg), 10)
+        self.create_subscription(ColorRGBA, '/led_manual', lambda msg: self.set_led("led", msg, manual=True), 10)
         self.create_subscription(ColorRGBA, '/led_left_manual', lambda msg: self.set_led("ledL", msg, manual=True), 10)
         self.create_subscription(ColorRGBA, '/led_right_manual', lambda msg: self.set_led("ledR", msg, manual=True), 10)
         # Motor Assist mód: 0 = OFF, 1 = BUMP, 2 = CLIFF, 3 = ALL (a firmware a stat üzenetben jelzi vissza)

@@ -153,7 +153,7 @@ A `setup()`-ban csak 15 ms-nál rövidebb `delay()` használható, mert az ütem
 | `TaskMotor` | 3 | 16 ms | 512 | Motorok ébresztése; a Pi parancsa Motor Assisttal (3.8) és az akkuhoz igazított kitöltéssel; rámpa a célsebességen (`RAMP_STEP` = 24 mm/s tickenként, 0 → 250 mm/s kb. 190 ms alatt), 0 parancsnál (megállás, cliff, időtúllépés) rámpa nélkül fékez, gurulás közbeni új parancsnál a rámpa a mért sebességről indul; kerékenkénti sebességszabályozás motorfeszültségben (mV), kitöltéssé az akkufeszültség alapján alakítva: előrecsatolás (200 mV holtsáv + 6 V / 315 mm/s) + közös PI, az integrál csak a rámpa végén számol; a sebesség az utolsó 4 periódus enkóderimpulzusaiból, a valódi eltelt idővel (`micros()`), mert a FreeRTOS tick a watchdog oszcillátoráról jár, és nálunk kb. 18,3 ms, nem 16; motor PWM kiadása |
 | `TaskReceive` | 3 | 16 ms | 512 | JSON parancsok fogadása a `Serial2`-n, csak a gyűrű indító effektje után (a LED-frissítés közben érkező bájtok elvesznének; az addig jött adatot eldobja); minden hibátlan parancsnál 48 ms-ra felvillantja a LED2-t |
 | `TaskTelemetry` | 2 | 96 ms | 512 | Az összes telemetria küldése (`enc`, `cliff`, `bump`, `dist`, `pwr`); egyedül ez ír a `Serial2`-re |
-| `TaskPower` | 1 | 192 ms | 512 | Gyűrű indító effekt, bekapcsoló gomb figyelése, leállítás és kikapcsolás (3.9), az E-STOP piros gyűrűje (3.11) |
+| `TaskPower` | 1 | 96 ms | 512 | Gyűrű indító effekt, bekapcsoló gomb figyelése, leállítás és kikapcsolás (3.9), az E-STOP piros gyűrűje (3.11) |
 | `TaskBlink` | 1 | 496 ms | 192 | A sárga LED1 váltogatása (debug: ha villog, az ütemező fut) |
 
 A prioritás 1–3 lehet: a feilipu FreeRTOS-ban `configMAX_PRIORITIES` = 4 (a 0 az üresjárati task-é), és a 3-nál nagyobb értéket a FreeRTOS hibaüzenet nélkül 3-ra vágja. A biztonsági funkció és a parancsfogadás a legfelső szinten fut, a telemetria alattuk, a kikapcsolás és a villogó a legalsón. Az ütemek a 16 ms-os tick többszörösei. A stackméretek becsültek, bő tartalékkal; a taskváltás és az interruptok is a futó task stackjét használják.
@@ -167,6 +167,7 @@ A taskok közös adatai védettek: a motorparancsot a `setMotorCmd()` / `getMoto
 | Parancs | Érték | Hatás |
 | :--- | :--- | :--- |
 | `{"cmd":"mot","val":[L,R]}` | −250 … +250 mm/s | Bal és jobb kerék célsebessége; a `TaskMotor` szabályozza az enkóderek alapján. A kitöltés felső korlátja `MOTOR_MV` (6 V) a motoron, a mért akkufeszültséghez igazítva (teli akkun kb. 71%); ha a mérés 6 V alatti (érzékelőhiba), a motorok állnak. PWM: 31,4 kHz (a `motorInit()` állítja a Timer2 és Timer4 előosztóját 1-re) |
+| `{"cmd":"led","val":szín}` | 24 bites RGB szám | Mindkét fedélzeti LED színe, egy frissítéssel |
 | `{"cmd":"ledL","val":szín}` | 24 bites RGB szám | Bal fedélzeti LED színe |
 | `{"cmd":"ledR","val":szín}` | 24 bites RGB szám | Jobb fedélzeti LED színe |
 | `{"cmd":"assist","val":mód}` | 0 = OFF, 1 = BUMP, 2 = CLIFF, 3 = ALL | Motor Assist mód (3.8) |
@@ -231,9 +232,9 @@ A mód az `assist` paranccsal állítható: 0 = OFF, 1 = BUMP (csak ütköző), 
 
 ### 3.9 Kikapcsolás
 
-Amíg a `PAR_BTN` HIGH, a `TaskPower` 192 ms-onként egy-egy gyűrű-LED-et pirosra kapcsol; ha a gombot a 12. előtt elengedik, a folyamat megszakad. A 12. után (2,3 s) indul a leállítás, és a `TaskTelemetry` a kikapcsolásig `{"cmd":"pdn","val":30000}` üzenetet küld, amelyre a bridge leállítja a Pi-t. A Pi felől indított leállításnál (AI eszköz, webes gomb) a bridge küld `pdn` parancsot, és a firmware ugyanígy jár el.
+Amíg a `PAR_BTN` HIGH, a `TaskPower` minden második periódusában (192 ms-onként) egy-egy gyűrű-LED-et pirosra kapcsol; ha a gombot a 12. előtt elengedik, a folyamat megszakad. A 12. után (2,3 s) indul a leállítás, és a `TaskTelemetry` a kikapcsolásig `{"cmd":"pdn","val":30000}` üzenetet küld, amelyre a bridge leállítja a Pi-t. A Pi felől indított leállításnál (AI eszköz, webes gomb) a bridge küld `pdn` parancsot, és a firmware ugyanígy jár el.
 
-Leállítás közben a motorok alszanak, a gyűrűn egy narancs LED körbejár, a gomb hatástalan. A határidő (`SHUTDOWN_MS` = 30 s a gombnál, a `pdn` értéke a Pi felől) lejártakor a firmware kiírja, hogy `Powering down now.`, kikapcsolja az összes LED-et, és a `mainPowerOff()` hívással kikapcsolja a tápot. A teljes folyamat a Pi oldalán: [MiniRobotAI hardver és ROS architektúra, 6. fejezet](../MiniRobotAI/documentation/02_hardware_and_ros_architecture.md).
+Leállítás közben a motorok alszanak, a gyűrűn egy narancs LED 96 ms-onként lép körbe, a gomb hatástalan. A határidő (`SHUTDOWN_MS` = 30 s a gombnál, a `pdn` értéke a Pi felől) lejártakor a firmware kiírja, hogy `Powering down now.`, kikapcsolja az összes LED-et, és a `mainPowerOff()` hívással kikapcsolja a tápot. A teljes folyamat a Pi oldalán: [MiniRobotAI hardver és ROS architektúra, 6. fejezet](../MiniRobotAI/documentation/02_hardware_and_ros_architecture.md).
 
 ### 3.10 Hibakezelés
 
